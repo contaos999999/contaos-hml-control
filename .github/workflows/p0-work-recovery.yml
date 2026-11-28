@@ -23,7 +23,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$h"
           mkdir -p "$RUNNER_TEMP/p0-work-recovery"
           {
-            for sha in "$h" "$b"; do
+            git rev-list "$h" "$b"
+            for sha in "$h" "$b" 10ee2cf80cf03a1cc401359708ef32f30b27e5e1 155ef9b594260e39fcd68f8083c42d8943c3210b 18b53fe3c7c80cba0c68cd4b203e5a0e84a4915e 21c31ff831f1d1a2a4d9fec78d7dfacd019247c3 25975d61ca58363d8081c7792958b40264ac1548 2ec89f664e21a3a2fc9a59606231fb81beb9d272 38072d1d3a940d2f722f3e42d1475ab9cb5a04c5 3ad36fe3d672818259189a2644d131408e0e0965 3e0277b0606718851294c3dd44aead5fb344495d 3ee94171f2fc4cbec2e2d2b6f9efad88fc8ec9ff 42f1deaae7f093ef6683b5745346913e322056bb 4e4473aef5335a6891e78e2d248be50718ea591e 53403369b84f667bf536f5ed60e8a5947445f9b0 534cb078de0abf63b8c5235724332333bbda56bd 54b596f4ae3cce085e79967c4ea8cc4446685d5d 5e316c07aab789fefb687cc12ca42149dc58f881 63716e4eaff2af0c93261c3b5a6bb7c09641381d 66ecda763346ac8534005a390156da5d09cf37f2 6c8253c23a1b0d224ea4d5ac76dbdb1f79864f7e 7e34fe416c30ae38d384aef3084165b2f2e1ffee 7f80dd25661a4cd5aebaa9aab40cf47a001623cc 83b9f9491339ad90888f82017543c8cd158f01ad 8a9d5824a83d43150589b97ad8cbd95d6b49cfdd 9d037a37df8ae177f7f02123932e0ca60e7e3f81 a237e3ed2b71a1a9db523e681aa1a8cf55cdf2f6 a85931fbe7215712b2df6d95366f41cc63b7cd29 caa351c68a197fec3c7e6a95b8a7de4cfcc9845e cb39a0b59addadceaacf75ed5bc4dc04534dcb57 cba58ceb1f88fa6774ccf1ce1661ac9f5a942c1b cd731d27b7024c9f47bf2dce0ae01e6cac932a12 d9cfb6b03be8011b5ee1472c16cbe2ba350fca7b e007c4bad8f2c66c489c55e4752b71bb19c5ced0 e0823b6f4b398c13cca430cb0130f4f5dd95f521 ec96b4708db8ea8075ef9c7b49b20ba09ef9e7e1 ee88b81a18882d4810702a1fab0f06f132b5e7c3 eee5aac26c7be294f2237b32999481dc11bcfce37edade8bc102d9f f32d64c189f00ed76bbcbd067216d9fc2c8a3875 f5de50d3a5106caea62a5fbcf423299436bfdcc9; do
+              if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then continue; fi
+              git rev-list "$sha"
               git cat-file -e "$sha^{commit}"
               printf '%s\n' "$sha"
               git rev-parse "$sha^{tree}"
@@ -35,12 +38,12 @@ jobs:
           } | sort -u > "$RUNNER_TEMP/p0-work-recovery/objects.txt"
           git pack-objects --stdout < "$RUNNER_TEMP/p0-work-recovery/objects.txt" > "$RUNNER_TEMP/p0-work-recovery/snapshots.pack"
           cd "$RUNNER_TEMP/p0-work-recovery"
-          printf '%s\n%s\n' "$h" "$b" > boundaries.txt
+          git rev-list --max-parents=0 "$h" "$b" > boundaries.txt
           sha256sum objects.txt snapshots.pack boundaries.txt > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: contaos-work-recovery-3859fcf
+          name: contaos-work-recovery-history-3859fcf
           path: ${{ runner.temp }}/p0-work-recovery
           if-no-files-found: error
           retention-days: 3
