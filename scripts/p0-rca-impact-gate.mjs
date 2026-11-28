@@ -1093,7 +1093,7 @@ FULL_PROTOCOL_CASES.push(...[
 const FULL_PROTOCOL_GIT_BLOB="5e316c07aab789fefb687cc12ca42149dc58f881";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
   python:"33462488ae65e51db73aef5d14c72cec7e6fa894",
-  rca:"71d6d9fefbf9580828f0646c8a228b67707255f4",
+  rca:"3deb249f73316c6d4c70b2c0a27c644d776b72f2",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic

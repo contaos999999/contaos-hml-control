@@ -107,8 +107,8 @@ jobs:
         run: |
           set -euo pipefail
           sleep 2
-          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-(01|03|04|05|06|07|08|10) NEGATIVE .+ diagnostic$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-negative.tap"
-          grep -Fqx '# pass 8' "$RUNNER_TEMP/s3-01-negative.tap"
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL (PLAN-S3-(01|03|04|05|06|07|08|10)|PLAN-S5-(0[2-9]|1[0-8])) NEGATIVE .+ diagnostic$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-negative.tap"
+          grep -Fqx '# pass 25' "$RUNNER_TEMP/s3-01-negative.tap"
           grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-negative.tap"
           sleep 2
       - name: P0 MATERIAL PLAN-S3-01 authenticate completed PR runs
@@ -119,8 +119,8 @@ jobs:
           CONTAOS_MATERIAL_S3_01: "AUTHENTICATE"
         run: |
           set -euo pipefail
-          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-(01|BATCH-2) authenticate .+$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-authenticated.tap"
-          grep -Fqx '# pass 2' "$RUNNER_TEMP/s3-01-authenticated.tap"
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL (PLAN-S3-(01|BATCH-2)|PLAN-S5-BATCH-3) authenticate .+$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-authenticated.tap"
+          grep -Fqx '# pass 3' "$RUNNER_TEMP/s3-01-authenticated.tap"
           grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-authenticated.tap"
       - name: P0 FULL_PROTOCOL matriz integral e testemunhas executaveis
         shell: bash
