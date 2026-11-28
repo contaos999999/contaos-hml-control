@@ -4007,17 +4007,56 @@ const s3Sha=x=>typeof x==="string"&&/^[0-9a-f]{40}$/.test(x);
 function s3Blob(bytes){
   return createHash("sha1").update(Buffer.concat([Buffer.from("blob "+bytes.length+"\0"),bytes])).digest("hex");
 }
+// Bound retries to idempotent reads and transient transport failures. A denied
+// permission, malformed payload, or divergent snapshot is never retried as PASS.
+async function materialReadWithRetry(read, pause=ms=>new Promise(r=>setTimeout(r,ms))){
+  let last;
+  for(let attempt=1;attempt<=3;attempt++){
+    try{return await read();}
+    catch(error){
+      last=error;
+      const transient=error?.materialTransient===true ||
+        (error instanceof TypeError && /fetch failed|terminated|network/i.test(error.message)) ||
+        ["AbortError","TimeoutError"].includes(error?.name);
+      if(!transient||attempt===3)throw error;
+      await pause(250*attempt);
+    }
+  }
+  throw last;
+}
 async function s3Api(path,raw=false){
   assert.ok(process.env.GITHUB_TOKEN,"material producer requires read-only Actions token");
   assert.ok(path.startsWith("/"),"invalid API path");
-  const response=await fetch("https://api.github.com/repos/"+S3_01_REPO+path,{
-    headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json",
-      "X-GitHub-Api-Version":"2022-11-28","User-Agent":"ContaOS-Material-S3-01"},
-    signal:AbortSignal.timeout(30000)
+  return materialReadWithRetry(async()=>{
+    const response=await fetch("https://api.github.com/repos/"+S3_01_REPO+path,{
+      headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json",
+        "X-GitHub-Api-Version":"2022-11-28","User-Agent":"ContaOS-Material-S3-01"},
+      signal:AbortSignal.timeout(30000)
+    });
+    if([429,500,502,503,504].includes(response.status)){
+      const error=Error("transient read-only HTTP "+response.status);
+      error.materialTransient=true;throw error;
+    }
+    assert.ok(response.ok,"material read-only API "+response.status+" "+path);
+    return raw?await response.text():await response.json();
   });
-  assert.ok(response.ok,"material read-only API "+response.status+" "+path);
-  return raw?response.text():response.json();
 }
+test("P0 MATERIAL bounded GET retry does not retry authority or malformed data",async()=>{
+  let calls=0;
+  const result=await materialReadWithRetry(async()=>{
+    if(++calls===1)throw new TypeError("fetch failed");
+    return "verified-read";
+  },async()=>{});
+  assert.equal(result,"verified-read");assert.equal(calls,2);
+  for(const error of [new Error("material read-only API 403"),new SyntaxError("malformed JSON"),new Error("snapshot changed")]){
+    calls=0;
+    await assert.rejects(materialReadWithRetry(async()=>{calls++;throw error;},async()=>{}),e=>e===error);
+    assert.equal(calls,1);
+  }
+  calls=0;
+  await assert.rejects(materialReadWithRetry(async()=>{calls++;throw new TypeError("fetch failed");},async()=>{}),/fetch failed/);
+  assert.equal(calls,3);
+});
 async function s3Snapshot(){
   const [pr,main,branch,bootstrap]=await Promise.all([
     s3Api("/pulls/690"),s3Api("/git/ref/heads/main"),s3Api("/branches/main"),s3Api("/pulls/869")
@@ -4244,11 +4283,23 @@ const S3_BATCH_2=[
   clauses:["PLAN-S3-01","PLAN-S3-07"],interaction:"A acao de revalidacao nao altera o pin; a transicao protegida precisa de ato proprio.",revoke:"Mudanca do HEAD/base ou ausencia de observacao obrigatoria",external:"Atualizacao protegida do checkpoint e dos pins, retomada LIVE e continuidade da sessao nao autorizadas."}
 ];
 const s3BatchId=d=>"PLAN-S3-"+String(d.n).padStart(2,"0");
+// Protected source inventory is immutable for a verified base. Reuse it
+// inside the producer process, not across HEAD/base changes or review events.
+const materialInventoryByBase=new Map();
+function materialInventory(base){
+  if(!materialInventoryByBase.has(base)){
+    const sources=readP0690ProtectedSources(base);
+    const inventory=inventoryProtectedSemanticLines(sources.semanticSources);
+    const worklist=buildSevenAxisSemanticBacklog(inventory);
+    assert.equal(inventory.inventory_verified,true);assert.equal(worklist.worklist_verified,true);
+    materialInventoryByBase.set(base,{inventory,worklist});
+  }
+  return materialInventoryByBase.get(base);
+}
 function s3BatchClaim(d,snapshot,origin){
   const id=s3BatchId(d),{head,base}=snapshot;
-  const protectedSources=readP0690ProtectedSources(base);
-  const inventory=inventoryProtectedSemanticLines(protectedSources.semanticSources);
-  const rule=buildSevenAxisSemanticBacklog(inventory).normative_rules.find(x=>x.rule_id===id);
+  const {inventory,worklist}=materialInventory(base);
+  const rule=worklist.normative_rules.find(x=>x.rule_id===id);
   assert.ok(rule&&rule.source_links.length===1);
   const source=inventory.lines.find(x=>x.id===rule.source_links[0]);
   assert.equal(source.path,S3_01_PLAN);assert.equal(source.line,22+d.n);
@@ -4514,9 +4565,8 @@ const S5_BATCH_3=[
 const s5Id=d=>"PLAN-S5-"+String(d.n+1).padStart(2,"0");
 function s5Claim(d,snapshot,origin){
   const id=s5Id(d),{head,base}=snapshot;
-  const sources=readP0690ProtectedSources(base);
-  const inventory=inventoryProtectedSemanticLines(sources.semanticSources);
-  const rule=buildSevenAxisSemanticBacklog(inventory).normative_rules.find(x=>x.rule_id===id);
+  const {inventory,worklist}=materialInventory(base);
+  const rule=worklist.normative_rules.find(x=>x.rule_id===id);
   assert.ok(rule&&rule.source_links.length===1);
   const source=inventory.lines.find(x=>x.id===rule.source_links[0]);
   assert.equal(source.path,S3_01_PLAN);assert.equal(source.line,70+d.n);assert.equal(source.blob,origin.source.blob);
@@ -4719,7 +4769,7 @@ const S5_PAIRS_4=S5_PAIR_DISCRIMINATORS.flatMap((left,i)=>
 const s5PairTestName=(p,polarity)=>"P0 MATERIAL PAIR "+p.id+" "+polarity+" diagnostic coexistence";
 function s5PairClaims(snapshot,origin){
   const byN=new Map(S5_BATCH_3.map(d=>[d.n,{d,claim:s5Claim(d,snapshot,origin)}]));
-  const ruleOrder=buildSevenAxisSemanticBacklog(inventoryProtectedSemanticLines(readP0690ProtectedSources(snapshot.base).semanticSources)).normative_rules.map(x=>x.rule_id);
+  const ruleOrder=materialInventory(snapshot.base).worklist.normative_rules.map(x=>x.rule_id);
   assert.equal(S5_PAIRS_4.length,105);
   assert.equal(new Set(S5_PAIRS_4.map(x=>x.id)).size,105);
   return S5_PAIRS_4.map(p=>{
@@ -4754,24 +4804,60 @@ function s5PairBaseline(snapshot,origin){
 const s5PairExpected=(pair,polarity)=>polarity==="POSITIVE"?
   "CONTROLLED_BASELINE_CLEARS_"+s5PairRuleId(pair.left)+"_AND_"+s5PairRuleId(pair.right):
   "SINGLE_AND_JOINT_MUTATIONS_RETAIN_"+s5PairRuleId(pair.left)+"_AND_"+s5PairRuleId(pair.right);
-function s5ExecutePair(pair,polarity,snapshot,origin){
+// Execute the real pure evaluator once per shared input vector, using one
+// interpreter process. Each pair still has its own native test/receipt and
+// independently checks both joint evaluation orders.
+function materialEvaluateVectors(contract,vectors){
+  const env={...process.env};
+  for(const key of ["GITHUB_TOKEN","CONTAOS_CANONICAL_READ_TOKEN","GH_TOKEN","GITHUB_PAT"])delete env[key];
+  const code=[
+    "import json,sys,importlib.util",
+    "s=importlib.util.spec_from_file_location('supervisor','scripts/auditoria/mission-supervisor.py')",
+    "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)",
+    "d=json.load(sys.stdin)",
+    "print(json.dumps([m.evaluate(d['contract'],v) for v in d['vectors']]))"
+  ].join("\n");
+  const result=spawnSync("python",["-B","-c",code],{env,input:JSON.stringify({contract,vectors}),encoding:"utf8",timeout:120000,maxBuffer:32*1024*1024});
+  assert.equal(result.status,0,result.stderr||String(result.error||"batch evaluator failure"));
+  const rows=JSON.parse(result.stdout);
+  assert.equal(rows.length,vectors.length);
+  for(const row of rows){
+    s3NoAuthority(row);
+    assert.ok(row.issues.some(i=>i.code==="N16"&&i.detail.includes("activation_authorized=false")));
+  }
+  return rows;
+}
+function s5PairMatrix(polarity,snapshot,origin){
   const baseline=s5PairBaseline(snapshot,origin);
-  const evaluate=(e)=>{const r=s3Evaluate(origin.contract,e);s3NoAuthority(r);
-    assert.ok(r.issues.some(i=>i.code==="N16"&&i.detail.includes("activation_authorized=false")));
-    return r;};
+  const vectors=[baseline],singles=new Map(),joints=new Map();
+  if(polarity==="NEGATIVE"){
+    for(const d of S5_PAIR_DISCRIMINATORS){singles.set(d.n,vectors.length);vectors.push(d.apply(baseline));}
+    for(const pair of S5_PAIRS_4){
+      const ab=pair.right.apply(vectors[singles.get(pair.left.n)]),
+        ba=pair.left.apply(vectors[singles.get(pair.right.n)]);
+      assert.deepEqual(ab,ba,pair.id+" mutation order");
+      joints.set(pair.id,[vectors.length,vectors.length+1]);vectors.push(ab,ba);
+    }
+  }
+  const results=materialEvaluateVectors(origin.contract,vectors);
+  assert.equal(results.length,polarity==="POSITIVE"?1:1+S5_PAIR_DISCRIMINATORS.length+2*S5_PAIRS_4.length);
+  console.log("CONTAOS_MATERIAL_EXECUTION_MATRIX "+JSON.stringify({
+    polarity,records:S5_PAIRS_4.length,actual_evaluator_calls:results.length,python_processes:1
+  }));
+  return {baseline:results[0],singles,joints,results};
+}
+function s5ExecutePair(pair,polarity,matrix){
   const found=(r,d)=>r.issues.some(i=>i.code===d.code&&(!d.detail||i.detail.includes(d.detail)));
   const assertPair=(r,l,rgt)=>{
     assert.equal(found(r,pair.left),l,pair.id+" left discriminator");
     assert.equal(found(r,pair.right),rgt,pair.id+" right discriminator");
   };
-  assertPair(evaluate(baseline),false,false);
+  assertPair(matrix.baseline,false,false);
   if(polarity==="NEGATIVE"){
-    const leftOnly=pair.left.apply(baseline),rightOnly=pair.right.apply(baseline);
-    assertPair(evaluate(leftOnly),true,false);
-    assertPair(evaluate(rightOnly),false,true);
-    const ab=pair.right.apply(leftOnly),ba=pair.left.apply(rightOnly);
-    assert.deepEqual(ab,ba,pair.id+" mutation order");
-    const abResult=evaluate(ab),baResult=evaluate(ba);
+    assertPair(matrix.results[matrix.singles.get(pair.left.n)],true,false);
+    assertPair(matrix.results[matrix.singles.get(pair.right.n)],false,true);
+    const [i,j]=matrix.joints.get(pair.id);
+    const abResult=matrix.results[i],baResult=matrix.results[j];
     assertPair(abResult,true,true);assertPair(baResult,true,true);
     assert.deepEqual(abResult,baResult,pair.id+" diagnostic order");
   }
@@ -4784,12 +4870,13 @@ if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
     contextPromise??=(async()=>{
       const context=await s3BatchProducerContext(polarity);
       const claims=s5PairClaims(context.snapshot,context.origin);
-      return {...context,claims};
+      const matrix=s5PairMatrix(polarity,context.snapshot,context.origin);
+      return {...context,claims,matrix};
     })();
-    const {snapshot,origin,claims,...receipt}=await contextPromise;
+    const {snapshot,origin,claims,matrix,...receipt}=await contextPromise;
     const claim=claims[i];
     assert.equal(claim.id,pair.id);
-    const observed=s5ExecutePair(pair,polarity,snapshot,origin);
+    const observed=s5ExecutePair(pair,polarity,matrix);
     const expected=s5PairExpected(pair,polarity);assert.equal(observed,expected);
     if(i===S5_PAIRS_4.length-1)assert.deepEqual(await s3Snapshot(),snapshot);
     console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
@@ -4841,4 +4928,77 @@ async function s5AuthenticatePairs4(){
 }
 if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
   test("P0 MATERIAL PLAN-S5-BATCH-4 authenticate 105 diagnostic pairs",s5AuthenticatePairs4);
+}
+
+
+// Single authenticator for the cumulative material catalog. The existing
+// provider is authoritative; indexed logs avoid a scan/download per claim.
+// Diagnostic records remain partial, not a full semantic ledger or verdict.
+async function materialAuthenticateCumulative(){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request_review");
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  const origin=await s3ProtectedContract(base,head);
+  const groups=[
+    {marker:"CONTAOS_SEMANTIC_PILOT_AUTHENTICATED_V1",claims:[s3Claim(snapshot,origin)]},
+    {marker:"CONTAOS_SEMANTIC_BATCH_AUTHENTICATED_V1",claims:S3_BATCH_2.map(d=>s3BatchClaim(d,snapshot,origin))},
+    {marker:"CONTAOS_SEMANTIC_BATCH3_AUTHENTICATED_V1",claims:S5_BATCH_3.map(d=>s5Claim(d,snapshot,origin))},
+    {marker:"CONTAOS_SEMANTIC_BATCH4_AUTHENTICATED_V1",claims:s5PairClaims(snapshot,origin)}
+  ];
+  const claims=groups.flatMap(g=>g.claims);
+  const byId=new Map(claims.map(c=>[c.id,c]));
+  assert.equal(claims.length,130);assert.equal(byId.size,claims.length);
+  const receipts=new Map(claims.map(c=>[c.id,{}]));
+  const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
+  assert.equal(listing.total_count,listing.workflow_runs.length);
+  const provider=await createSemanticGithubEvidenceProvider({head,base,
+    api:p=>s3Api(p.replace("/repos/"+S3_01_REPO,"")),
+    readLog:id=>s3Api("/actions/jobs/"+id+"/logs",true)});
+  for(const polarity of ["POSITIVE","NEGATIVE"]){
+    const producer=S3_01_PRODUCERS[polarity];
+    const candidates=listing.workflow_runs.filter(r=>r.event==="pull_request"&&r.head_sha===head&&r.status==="completed"&&r.conclusion==="success"&&
+      r.path===producer.workflow&&r.pull_requests.some(p=>p.number===690&&p.head.sha===head&&p.base.sha===base)).sort((a,b)=>b.id-a.id);
+    for(const run of candidates){
+      const jobs=await s3Api("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs?per_page=100");
+      assert.equal(jobs.total_count,jobs.jobs.length);
+      for(const job of jobs.jobs.filter(j=>j.name===producer.job&&j.conclusion==="success"&&j.steps.some(s=>s.name===producer.step&&s.conclusion==="success"))){
+        const raw=await s3Api("/actions/jobs/"+job.id+"/logs",true);
+        const log_sha256=createHash("sha256").update(raw).digest("hex");
+        const indexed=new Map();
+        for(const line of raw.split(/\r?\n/)){
+          const normalized=line.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"").replace(/\x1b\[[0-9;]*m/g,"").trim().replace(/^# /,"");
+          const marker="CONTAOS_SEMANTIC_WITNESS_V1 ";
+          if(!normalized.startsWith(marker))continue;
+          const row=JSON.parse(normalized.slice(marker.length));
+          if(row.polarity!==polarity)continue;
+          assert.ok(byId.has(row.record_id),"unexpected record "+row.record_id);
+          assert.ok(!indexed.has(row.record_id),"duplicate receipt "+row.record_id);
+          indexed.set(row.record_id,row);
+        }
+        for(const [id,marker] of indexed){
+          if(receipts.get(id)[polarity])continue;
+          const w={...marker,run_url:"https://github.com/"+S3_01_REPO+"/actions/runs/"+run.id,log_sha256};
+          if(await provider.authenticateWitness(w,head,id,polarity,{base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256:semanticClaimSha256(byId.get(id))}))
+            receipts.get(id)[polarity]=w;
+        }
+      }
+      if(claims.every(c=>receipts.get(c.id)[polarity]))break;
+    }
+    assert.ok(claims.every(c=>receipts.get(c.id)[polarity]),"incomplete authenticated "+polarity+" catalog");
+  }
+  const rows=new Map(claims.map(claim=>{
+    const {POSITIVE:witness,NEGATIVE:negative_witness}=receipts.get(claim.id);
+    assert.ok(witness&&negative_witness,"missing authenticated witness "+claim.id);
+    assert.notEqual(witness.run_id,negative_witness.run_id);
+    return [claim.id,{...claim,witness,negative_witness}];
+  }));
+  assert.equal(await provider.readback(),true);
+  assert.deepEqual(await s3Snapshot(),snapshot);
+  for(const group of groups)for(const claim of group.claims){
+    const row=rows.get(claim.id);
+    console.log(group.marker+" "+JSON.stringify({...row,scope:"PARTIAL_BUILD_DIAGNOSTIC",semantic_completeness:"INCONCLUSIVE",release:"NO_GO"}));
+  }
+  console.log("CONTAOS_MATERIAL_CUMULATIVE_AUTH "+JSON.stringify({head,base,records:rows.size,witnesses:2*rows.size,scope:"PARTIAL_BUILD_DIAGNOSTIC",semantic_completeness:"INCONCLUSIVE"}));
+}
+if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
+  test("P0 MATERIAL CUMULATIVE authenticate catalog",materialAuthenticateCumulative);
 }
