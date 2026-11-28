@@ -98,6 +98,30 @@ jobs:
           node --test --test-reporter=tap --test-name-pattern="P0 V2 CAUSAL_RED review_comment:" scripts/p0-rca-impact-gate.test.mjs | tee /tmp/p0-causal-review.tap
           grep -Fqx '# pass 1' /tmp/p0-causal-review.tap
           grep -Fqx '# fail 0' /tmp/p0-causal-review.tap
+      - name: P0 MATERIAL PLAN-S3-01 negative witness
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 690
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_S3_01: "NEGATIVE"
+        run: |
+          set -euo pipefail
+          sleep 2
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-01 NEGATIVE protected contract diagnostic$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-negative.tap"
+          grep -Fqx '# pass 1' "$RUNNER_TEMP/s3-01-negative.tap"
+          grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-negative.tap"
+          sleep 2
+      - name: P0 MATERIAL PLAN-S3-01 authenticate completed PR runs
+        if: github.event_name == 'pull_request_review' && github.event.review.state == 'commented' && contains(github.event.review.body, 'CONTAOS_AUTHENTICATE_PLAN_S3_01')
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_S3_01: "AUTHENTICATE"
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-01 authenticate both completed PR receipts$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-authenticated.tap"
+          grep -Fqx '# pass 1' "$RUNNER_TEMP/s3-01-authenticated.tap"
+          grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-authenticated.tap"
       - name: P0 FULL_PROTOCOL matriz integral e testemunhas executaveis
         shell: bash
         env:

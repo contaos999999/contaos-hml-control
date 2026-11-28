@@ -78,6 +78,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: P0 MATERIAL PLAN-S3-01 positive witness
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 690
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_S3_01: "POSITIVE"
+        run: |
+          set -euo pipefail
+          sleep 2
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-01 POSITIVE protected contract diagnostic$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-positive.tap"
+          grep -Fqx '# pass 1' "$RUNNER_TEMP/s3-01-positive.tap"
+          grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-positive.tap"
+          sleep 2
       - name: Setup Bun
         run: |
           node --test scripts/ci/install-pinned-bun.test.mjs
