@@ -5087,6 +5087,204 @@ if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
   });
 }
 
+
+// Scope material family: distinct protected Git obligations, not a
+// substitute for administrative integration, native enforcement or review.
+const S4_SCOPE_CASES=[
+  [1,"plan-first","PLAN integrado e documental, ancestral do BUILD; fonte anterior a integracao nao fornece autoridade.", "Leitura protegida anterior ao PLAN e ao manifesto deve falhar.",["PLAN-S4-02","PLAN-S5-01"],"Rito formal completo de revisao e merge do BUILD tem prova separada."],
+  [2,"closed-manifest","Manifesto protegido de 14 caminhos e diff real de 13 mais contrato identico; lista candidata nao concede autoridade.", "Mesmo diff com approved=false ou PR divergente e rejeitado.",["PLAN-S4-01","PLAN-S4-14"],"Manifesto nao concede poderes de ativacao."],
+  [3,"agents-scope","AGENTS permanece com blob protegido e fora do manifesto vigente; a referencia proposta nao autoriza edicao nesta PR.", "Adicionar AGENTS ao diff candidato deve falhar pela allowlist.",["PLAN-S4-02","PLAN-S4-14"],"Uma futura autorizacao especifica teria de provar referencia curta e sem duplicacao."],
+  [4,"orchestration-scope","Protocolo de orquestracao tem entrada Git identica na base e HEAD; candidato nao pode editar o rito vigente.", "Incluir o caminho do protocolo no diff deve ser rejeitado, mesmo sendo documento.",["PLAN-S4-02","PLAN-S3-05"],"Nao certifica eventual emenda de revisao futura."],
+  [5,"new-norm","Nova norma fiscal aparece no diff real e no manifesto protegido pelo caminho exato.", "Arquivo de norma fiscal alternativo fora do manifesto deve ser rejeitado.",["PLAN-S4-02","PLAN-S4-04"],"Presenca do arquivo nao certifica seu conteudo semantico integral."],
+  [6,"contract-bootstrap","Contrato da missao #679 e o blob 869 protegido identico na base e HEAD, nao uma fonte alterada pela PR.", "Avaliador recebe origem PR-candidate e integridade falsa: N03 bloqueia.",["PLAN-S3-01","PLAN-S4-02"],"Validador diagnostico nao e publicador nem enforcement real."],
+  [7,"powershell-scope","Os dois scripts PowerShell mencionados condicionalmente estao excluidos do diff autorizado atual.", "Acrescentar qualquer um dos scripts sem permissao protegida deve falhar.",["PLAN-S4-02","PLAN-S4-08"],"Nao afirma necessidade tecnica de futura alteracao PowerShell."],
+  [8,"internal-module","Os dois caminhos Python do supervisor e testes sao autorizados e presentes no diff, sem novo arquivo de agente.", "Novo agente Python fora dos dois caminhos deve ser rejeitado.",["PLAN-S4-07","PLAN-S4-14"],"Escopo dos arquivos nao prova instalacao de agente ou watchdog."],
+  [9,"workflow-boundary","Controlador e watchdog sao os caminhos autorizados; seus blocos superiores de permissoes sao apenas read.", "Workflow extra nao autorizado falha e mutante de permissao write viola o invariante.",["PLAN-S3-05","PLAN-S4-13"],"Nao comprova enforcement nativo, credenciais ou instalacao de App."],
+  [10,"checkpoint-history","O historico inteiro da base esta contido na ordem original na arvore candidata, ainda que haja novas entradas antes ou depois.", "Remover uma linha historica unica e detectado pela comparacao das duas arvores.",["PLAN-S3-10","PLAN-S3-06"],"Checkpoint candidato nao constitui readback pos-merge."],
+  [11,"ledger-scope","Ledger NR-001 permanece no blob protegido e nao integra o diff desta PR; prova hipotetica nao autoriza alteracao.", "Incluir ledger sem emenda autorizada deve produzir erro de escopo.",["PLAN-S4-02","PLAN-S5-01"],"Nao declara ocorrencia real nova nem autentica um registro de ledger."],
+  [12,"active-plan","PLANO_ATIVO preservado na arvore candidata; rito ADR nao pode ser autorizado retrospectivamente por esta PR.", "Alterar PLANO_ATIVO fora do manifesto deve ser bloqueado.",["PLAN-S4-01","PLAN-S4-02"],"Nao substitui rito completo do ADR-DEV-002."],
+  [13,"queue-amendment","Emenda #691 integrada antes do BUILD e caminhos reais de contexto/fila autorizados pelo manifesto.", "Introduzir consumidores adicionais nao previstos, ainda que sejam gates de fila, deve falhar.",["PLAN-S31-08","PLAN-S4-02"],"Nao comprova matriz de eventos em fila real nem ativa merge_queue."],
+  [14,"forbidden-product","Diff real preserva produto, tipos e dependencias; manifesto nao permite caminhos externos ao mecanismo fiscal.", "Incluir caminho src, public, dependencia ou tipo congelado deve falhar individualmente e em conjunto.",["PLAN-S4-02","PLAN-S4-08"],"Nao executa nem autoriza backend, Supabase, credenciais, main ou PROD."]
+].map(([n,topic,interpretation,counterexample,clauses,external])=>({n,id:"PLAN-S4-"+String(n).padStart(2,"0"),topic,interpretation,counterexample,clauses,external}));
+const S4_ORCHESTRATION="docs/frontend/governanca/PROTOCOLO_ORQUESTRACAO_AUDITORIA_AUTOMATIZADA_4_1.md";
+const S4_NORM="docs/frontend/governanca/P0_AUDITOR_FISCAL_UNIVERSAL_4_1.md";
+const S4_CHECKPOINT="docs/frontend/ESTADO_E_RETOMADA_CONTAOS_4_1.md";
+const S4_LEDGER="docs/frontend/governanca/P0_NR_001_LEDGER.json";
+const S4_ACTIVE_PLAN="docs/frontend/planos/PLANO_ATIVO.json";
+const s4Name=(d,p)=>"P0 MATERIAL "+d.id+" "+p+" "+d.topic+" diagnostic";
+const s4Outcome=(d,p)=>d.id+"_"+(p==="POSITIVE"?"PROTECTED_SCOPE_OBSERVED":"SPECIFIC_COUNTERFACTUAL_REJECTED");
+function s4ScopeClaims(snapshot,origin){
+  const {inventory,worklist}=materialInventory(snapshot.base);
+  return S4_SCOPE_CASES.map(d=>{
+    const rule=worklist.normative_rules.find(x=>x.rule_id===d.id);
+    assert.ok(rule&&rule.source_links.length===1);
+    const anchor=inventory.lines.find(x=>x.id===rule.source_links[0]);
+    assert.equal(anchor.path,S3_01_PLAN);
+    const source=anchor.path+":"+anchor.line+"@"+anchor.blob;
+    return {id:d.id,rule_id:d.id,head:snapshot.head,base:snapshot.base,
+      source_links:[anchor.id],source_blob:anchor.blob,
+      interpretation:d.interpretation,counterexample:d.counterexample,
+      axes:{
+        authority:{actor:"manifesto e fontes integradas na main protegida; controlador read-only",source},
+        antecedent:{event:d.topic+" no diff e objetos Git do snapshot autenticado",source},
+        outcomes:{positive:{decision:s4Outcome(d,"POSITIVE"),source},negative:{decision:s4Outcome(d,"NEGATIVE"),source}},
+        interactions:{clauses:d.clauses,counterexample:d.counterexample},
+        live:{source:"Git real da base/HEAD e API de leitura; contrafactuais controlados, sem enforcement LIVE",url:"https://github.com/"+S3_01_REPO+"/pull/690",head:snapshot.head},
+        revocation:{trigger:"Alteracao da base, HEAD, fonte, manifesto ou caminho sob prova invalida "+d.id,source},
+        boundary:{phase:"BUILD diagnostico PRE_PROD",external:d.external}
+      }};
+  });
+}
+function s4HistoryPreserved(baseText,candidateText){
+  const a=baseText.split("\n"),b=candidateText.split("\n");
+  let i=0;for(const line of b)if(line===a[i])i++;
+  return i===a.length;
+}
+function s4Readonly(source){
+  const m=/\npermissions:\n((?:  [a-z-]+: [a-z]+\n)+)/.exec(source);
+  return !!m&&m[1].trim().split("\n").every(s=>/^[a-z-]+: read$/.test(s.trim()))&&
+    !/\bpermissions:\s*write-all\b|\bruns-on:\s*self-hosted\b/i.test(source)&&
+    !/\b[a-z-]+:\s*write\b/.test(m[1]);
+}
+async function s4ScopeContext(polarity){
+  const ctx=await s3BatchProducerContext(polarity);
+  const {snapshot,origin}=ctx;
+  const protectedSources=readP0690ProtectedSources(snapshot.base);
+  const manifest=protectedSources.manifest;
+  const paths=s3Git("diff","--name-only",snapshot.base,snapshot.head).split("\n").filter(Boolean);
+  assert.equal(manifest.files.length,14);
+  assert.equal(paths.length,13);
+  assert.deepEqual([...paths].sort(),manifest.files.filter(p=>p!==S3_01_CONTRACT).sort());
+  const [plan,amend,planFiles]=await Promise.all([s3Api("/pulls/689"),s3Api("/pulls/691"),s3Api("/pulls/689/files?per_page=100")]);
+  assert.equal(plan.merged,true);assert.equal(amend.merged,true);
+  assert.equal(planFiles.length,1);assert.equal(planFiles[0].filename,S3_01_PLAN);
+  for(const pr of [plan,amend]){
+    assert.ok(s3Sha(pr.merge_commit_sha));
+    assert.equal(s3Git("merge-base",pr.merge_commit_sha,snapshot.base),pr.merge_commit_sha);
+  }
+  const gitText=(ref,path)=>execFileSync("git",["show",ref+":"+path],{encoding:"utf8",timeout:15000,maxBuffer:16*1024*1024});
+  const scope=(changed=paths,authority=manifest,prNumber=690)=>validateRcaImpact({
+    planId:"75",changed,fullDiffPaths:changed,prNumber,governancePlan:authority});
+  assert.deepEqual(scope().errors,[]);
+  const entry=(ref,path)=>s3Git("ls-tree",ref,"--",path);
+  const unchanged=path=>{
+    const before=entry(snapshot.base,path);
+    assert.ok(before,"missing protected path "+path);
+    assert.equal(entry(snapshot.head,path),before,path+" modified");
+    assert.equal(paths.includes(path),false,path+" appears in diff");
+    assert.equal(manifest.files.includes(path),false,path+" unexpectedly authorized");
+  };
+  const allowed=path=>{
+    assert.ok(manifest.files.includes(path),path+" not authorized");
+    assert.ok(paths.includes(path),path+" absent from actual diff");
+    assert.match(entry(snapshot.head,path),/^100644 blob [0-9a-f]{40}\s/);
+  };
+  const denied=(...extra)=>{
+    const outcome=scope([...new Set([...paths,...extra])]);
+    assert.equal(outcome.version,"P0_GOV_FULL_DIFF");
+    for(const p of extra)assert.ok(outcome.errors.some(s=>s.includes("fora da allowlist full_diff")&&s.includes(p)),p+" scope not rejected");
+  };
+  return {...ctx,manifest,paths,plan,amend,gitText,scope,unchanged,allowed,denied,
+    claims:s4ScopeClaims(snapshot,origin)};
+}
+function s4Execute(d,p,c){
+  const neg=p==="NEGATIVE",{snapshot,origin,manifest,paths,plan,amend,gitText,scope,unchanged,allowed,denied}=c;
+  switch(d.n){
+    case 1:
+      assert.equal(plan.changed_files,1);
+      assert.equal(plan.base.ref,"main");
+      assert.equal(manifest.plan_documento,S3_01_PLAN);
+      if(neg)assert.throws(()=>readP0690ProtectedSources(plan.base.sha));
+      break;
+    case 2:
+      assert.equal(manifest.approved,true);assert.equal(manifest.pr_number,690);
+      assert.equal(manifest.full_diff,true);
+      if(neg){
+        assert.match(scope(paths,{...manifest,approved:false}).errors.join(" "),/manifesto full_diff protegido/);
+        assert.match(scope(paths,{...manifest,pr_number:691}).errors.join(" "),/manifesto full_diff protegido/);
+      }break;
+    case 3:unchanged("AGENTS.md");if(neg)denied("AGENTS.md");break;
+    case 4:unchanged(S4_ORCHESTRATION);if(neg)denied(S4_ORCHESTRATION);break;
+    case 5:
+      allowed(S4_NORM);
+      if(neg)denied("docs/frontend/governanca/P0_AUDITOR_FISCAL_UNIVERSAL_ALTERNATIVO.md");
+      break;
+    case 6:
+      assert.equal(origin.contract.target.pr,679);assert.equal(origin.blob,S3_01_BLOB);
+      assert.equal(paths.includes(S3_01_CONTRACT),false);
+      if(neg){
+        const e=s5ControlledEvidence(snapshot,origin);
+        const bad=s3Evaluate(origin.contract,{...e,contract_source:"PR-candidate",contract_integrity_verified:false});
+        s3NoAuthority(bad);
+        assert.ok(bad.issues.some(x=>x.code==="N03"&&x.detail.includes("provenance")));
+      }break;
+    case 7:{
+      const ps=["scripts/auditoria/auditar-pr.ps1","scripts/auditoria/test-controller.ps1"];
+      for(const f of ps)unchanged(f);
+      if(neg)for(const f of ps)denied(f);
+      break;}
+    case 8:
+      allowed("scripts/auditoria/mission-supervisor.py");allowed("scripts/auditoria/test_mission_supervisor.py");
+      assert.ok(paths.filter(p=>p.startsWith("scripts/auditoria/")).length===2);
+      if(neg)denied("scripts/auditoria/novo-agente.py");
+      break;
+    case 9:
+      for(const f of [".github/workflows/contaos-auditoria-controller.yml",".github/workflows/contaos-missao-auditoria.yml"]){
+        allowed(f);const doc=gitText(snapshot.head,f);assert.equal(s4Readonly(doc),true,f);
+        if(neg){const bad=doc.replace("actions: read","actions: write");assert.notEqual(doc,bad);assert.equal(s4Readonly(bad),false);}
+      }
+      if(neg)denied(".github/workflows/p0-privileged-publisher.yml");
+      break;
+    case 10:{
+      allowed(S4_CHECKPOINT);
+      const base=gitText(snapshot.base,S4_CHECKPOINT),head=gitText(snapshot.head,S4_CHECKPOINT);
+      assert.ok(head.length>=base.length);assert.equal(s4HistoryPreserved(base,head),true);
+      if(neg){
+        const lines=head.split("\n"),counts=new Map();
+        for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
+        const unique=base.split("\n").find(line=>line.trim().length>20&&counts.get(line)===1);
+        assert.ok(unique,"no unique historical line for mutation");
+        assert.equal(s4HistoryPreserved(base,lines.filter(line=>line!==unique).join("\n")),false);
+      }break;}
+    case 11:unchanged(S4_LEDGER);if(neg)denied(S4_LEDGER);break;
+    case 12:unchanged(S4_ACTIVE_PLAN);if(neg)denied(S4_ACTIVE_PLAN);break;
+    case 13:
+      assert.equal(amend.merged,true);
+      assert.equal(manifest.emenda_fila,"docs/frontend/planos/EMENDA_P0_ABS_FILA_REVISAO_690_2026-11-20.md");
+      for(const f of ["scripts/ci/merge-group-context.mjs","scripts/ci/merge-group-context.test.mjs",
+        ".github/workflows/contaos-frontend-zero-drift.yml",".github/workflows/contaos-teste-c-independente.yml",
+        ".github/workflows/p0-nr001-anti-recurrence.yml","scripts/p0-rca-impact-gate.mjs"])allowed(f);
+      if(neg)for(const f of ["scripts/frontend-scope-gate.mjs","scripts/context-freshness-gate.mjs","scripts/p0-version-order-gate.mjs"])denied(f);
+      break;
+    case 14:{
+      assert.ok(paths.every(x=>!/^(?:src|public)\//.test(x)&&!/^(?:package\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock)$/.test(x)));
+      const disallowed=["src/integrations/supabase/types.ts","src/fora-escopo.ts","public/fora-escopo.txt","package.json","bun.lock"];
+      if(neg){for(const f of disallowed)denied(f);denied(...disallowed);}
+      break;}
+    default:throw Error("undefined S4 material case");
+  }
+  return s4Outcome(d,p);
+}
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  let scopePromise;
+  for(const [i,d] of S4_SCOPE_CASES.entries())test(s4Name(d,polarity),async()=>{
+    scopePromise??=s4ScopeContext(polarity);
+    const c=await scopePromise,{snapshot,origin,manifest,paths,plan,amend,gitText,scope,unchanged,allowed,denied,claims,...receipt}=c;
+    const claim=claims[i];assert.equal(claim.id,d.id);
+    const observed=s4Execute(d,polarity,c),expected=s4Outcome(d,polarity);
+    assert.equal(observed,expected);
+    // Each marker is accepted only from an entirely successful job; a
+    // final batch readback invalidates all earlier markers on drift.
+    if(i===S4_SCOPE_CASES.length-1)assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+    console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+      schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),
+      polarity,...receipt,release_stage:"PRE_PROD",test_name:s4Name(d,polarity),expected,observed
+    }));
+  });
+}
+
 // Single authenticator for the cumulative material catalog. The existing
 // provider is authoritative; indexed logs avoid a scan/download per claim.
 // Diagnostic records remain partial, not a full semantic ledger or verdict.
@@ -5099,11 +5297,12 @@ async function materialAuthenticateCumulative(){
     {marker:"CONTAOS_SEMANTIC_BATCH_AUTHENTICATED_V1",claims:S3_BATCH_2.map(d=>s3BatchClaim(d,snapshot,origin))},
     {marker:"CONTAOS_SEMANTIC_BATCH3_AUTHENTICATED_V1",claims:S5_BATCH_3.map(d=>s5Claim(d,snapshot,origin))},
     {marker:"CONTAOS_SEMANTIC_BATCH4_AUTHENTICATED_V1",claims:s5PairClaims(snapshot,origin)},
-    {marker:"CONTAOS_SEMANTIC_BATCH5_AUTHENTICATED_V1",claims:s5StatePairClaims(snapshot,origin)}
+    {marker:"CONTAOS_SEMANTIC_BATCH5_AUTHENTICATED_V1",claims:s5StatePairClaims(snapshot,origin)},
+    {marker:"CONTAOS_SEMANTIC_BATCH6_AUTHENTICATED_V1",claims:s4ScopeClaims(snapshot,origin)}
   ];
   const claims=groups.flatMap(g=>g.claims);
   const byId=new Map(claims.map(c=>[c.id,c]));
-  assert.equal(claims.length,161);assert.equal(byId.size,claims.length);
+  assert.equal(claims.length,175);assert.equal(byId.size,claims.length);
   const receipts=new Map(claims.map(c=>[c.id,{}]));
   const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
   assert.equal(listing.total_count,listing.workflow_runs.length);
@@ -5217,9 +5416,10 @@ function materialBuildWorkCatalog(base,head){
     ...S3_BATCH_2.map(d=>[s3BatchId(d),[s3BatchTestName(d,"POSITIVE"),s3BatchTestName(d,"NEGATIVE")]]),
     ...S5_BATCH_3.map(d=>[s5Id(d),[s5TestName(d,"POSITIVE"),s5TestName(d,"NEGATIVE")]]),
     ...S5_PAIRS_4.map(p=>[p.id,[s5PairTestName(p,"POSITIVE"),s5PairTestName(p,"NEGATIVE")]]),
-    ...S5_STATE_PAIRS.map(p=>[p.id,[s5StateTestName(p,"POSITIVE"),s5StateTestName(p,"NEGATIVE")]])
+    ...S5_STATE_PAIRS.map(p=>[p.id,[s5StateTestName(p,"POSITIVE"),s5StateTestName(p,"NEGATIVE")]]),
+    ...S4_SCOPE_CASES.map(d=>[d.id,[s4Name(d,"POSITIVE"),s4Name(d,"NEGATIVE")]])
   ]);
-  assert.equal(candidateTests.size,161);
+  assert.equal(candidateTests.size,175);
   const items=[];
   const add=(kind,id,family,sourceIds,dependencies,details)=>{
     assert.ok(sourceIds.length);
@@ -5316,7 +5516,7 @@ function materialValidateWorkCatalog(catalog,canonicalIds){
   }
   assert.equal(seen.size,canonicalIds.size);assert.equal(seen.size,9952);
   assert.deepEqual(kindCounts,{RULE:137,SENTENCE:381,SOURCE:118,PAIR:9316});
-  assert.equal(witnessSlots,19904);assert.equal(candidates,161);
+  assert.equal(witnessSlots,19904);assert.equal(candidates,175);
   assert.deepEqual(catalog.counts,{rules:137,sentences:381,sources:118,pairs:9316,records:9952,witness_slots:19904});
   return {kindCounts,candidates,pending_definitions:seen.size-candidates,records:seen.size,witnessSlots,shards:catalog.shards.length};
 }
