@@ -1,3 +1,4 @@
+import { verifyMergeGroup as verifyDomainGroup, resolveEventContext as resolveDomainContext } from "./ci/merge-group-context.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -5285,6 +5286,172 @@ if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
   });
 }
 
+
+// Distinct event/authority predicates. No native queue is simulated as real.
+const DOMAIN_CASES=[
+ ["PLAN-S3-02","activation-invariant","Controlled green evidence cannot release the candidate; enabling activation in its contract is rejected."],
+ ["PLAN-S3-09","owner-separation","APPROVED and green checks do not replace separate owner authorization."],
+ ["PLAN-S31-05","group-new-status","Admission SHA cannot satisfy the group status predicate."],
+ ["PLAN-S31-06","group-parentage","A group must have exact base/head parents; extra or reversed parents fail."],
+ ["PLAN-S31-07","stage-review","Both PR and group require current review and authorization linked to that review ID."],
+ ["PLAN-S31-08","event-isolation","The actual resolver rejects push before queue lookup."],
+ ["PLAN-S31-ATOM-A18","group-identity","Entry of another PR or repository fails despite matching group identity."],
+ ["PLAN-S31-ATOM-A19","group-readback","A second authenticated-read interface call must detect moved PR."],
+ ["PLAN-S31-ATOM-A20","group-removal","Missing queue ref or inactive entry invalidates the group."],
+ ["PLAN-S8-01","historical-review","Only the current review SHA satisfies review freshness."],
+ ["PLAN-S9-01","base-freshness","Changed live base fails despite a consistent stale event."],
+ ["EMENDA-02","protected-manifest","The protected manifest binds exact PR and scope."],
+ ["EMENDA-04","documentary-full-diff","Immutable manifesto cannot bypass checks as a documentary diff."],
+ ["EMENDA-06","pr-event-base","The actual PR event base is bound to Git, not a stale event base."],
+ ["EMENDA-09","group-tree","Independently expected tree and actual checkout tree must both match."],
+ ["EMENDA-11","rename-origin","Both rename paths enter scope validation."],
+ ["EMENDA-12","push-merge-identity","Controlled integration association requires both parents and exact merge SHA."],
+ ["EMENDA-13","pre-diff-source","The manifest is read from before, not the candidate or after."],
+ ["EMENDA-14","regular-doc-boundary","Ordinary documentation may retain N/A; ambiguous sensitive integration cannot."],
+ ["EMENDA-18","authorization-revocation","Exclusive authorization revocation or wrong base fails with review still APPROVED."]
+].map(([id,topic,obligation])=>({id,topic,obligation}));
+const domainName=(d,p)=>"P0 MATERIAL "+d.id+" "+p+" "+d.topic+" domain diagnostic";
+const domainOutcome=(d,p)=>d.id+"_"+(p==="POSITIVE"?"EXACT_PREDICATE_OBSERVED":"CAUSAL_MUTATION_REJECTED");
+function domainClaims(snapshot){
+  const {inventory,worklist}=materialInventory(snapshot.base),proposals=new Map(MATERIAL_RULE_PROPOSALS.map(x=>[x.id,x]));
+  return DOMAIN_CASES.map(d=>{
+    const rule=worklist.normative_rules.find(x=>x.rule_id===d.id),proposal=proposals.get(d.id);
+    assert.ok(rule&&rule.source_links.length===1&&proposal);
+    const a=inventory.lines.find(x=>x.id===rule.source_links[0]);assert.ok(a);
+    const source=a.path+":"+a.line+"@"+a.blob;
+    return {id:d.id,rule_id:d.id,head:snapshot.head,base:snapshot.base,source_links:[a.id],source_blob:a.blob,source_atom:rule.source_atom??null,
+      interpretation:d.obligation,counterexample:proposal.counterexample,axes:{
+      authority:{actor:"protected source and actual read-only validator",source},antecedent:{event:d.topic,source},
+      outcomes:{positive:{decision:domainOutcome(d,"POSITIVE"),source},negative:{decision:domainOutcome(d,"NEGATIVE"),source}},
+      interactions:{clauses:[],counterexample:proposal.counterexample},
+      live:{source:"Protected Git/API snapshot; controlled predicate, not native enforcement",url:"https://github.com/"+S3_01_REPO+"/pull/690",head:snapshot.head},
+      revocation:{trigger:"Change of protected source, HEAD or base invalidates receipt",source},
+      boundary:{phase:"BUILD diagnostic PRE_PROD",external:"Full normative decision, native enforcement and formal authorization unproved"}}};
+  });
+}
+function domainGroup(snapshot){
+  const head=createHash("sha1").update("controlled-group"+snapshot.head).digest("hex"),tree=createHash("sha1").update("controlled-tree"+snapshot.head).digest("hex"),base=snapshot.base;
+  const ref="refs/heads/gh-readonly-queue/main/pr-690-"+snapshot.head.slice(0,7);
+  return {event:{action:"checks_requested",repository:{full_name:S3_01_REPO},merge_group:{head_ref:ref,head_sha:head,base_ref:"refs/heads/main",base_sha:base}},
+    entry:{id:"controlled-entry",state:"AWAITING_CHECKS",headCommit:{oid:head},baseCommit:{oid:base},pullRequest:{number:690}},
+    pull:{number:690,headRefOid:snapshot.head,baseRefName:"main"},liveBase:base,repo:S3_01_REPO,
+    checkoutSha:head,checkoutRef:ref,gitParents:[base,snapshot.head],checkoutTree:tree,liveHeadRefSha:head,eventSha:head,observedTree:tree,expectedTree:tree};
+}
+function domainResolver(snapshot,variant="baseline"){
+  const f=domainGroup(snapshot),g=f.event.merge_group,counts={base:0,ref:0,entry:0};
+  const env={GITHUB_EVENT_NAME:variant==="wrong-event"?"push":"merge_group",GITHUB_EVENT_PATH:"/controlled-fixture",GITHUB_TOKEN:"controlled-not-a-credential",GITHUB_REPOSITORY:S3_01_REPO,GITHUB_SHA:g.head_sha,GITHUB_REF:g.head_ref};
+  const http=async(path,_token,post)=>{
+    if(path==="/graphql"){
+      assert.ok(post.query.includes("mergeQueueEntry"));counts.entry++;
+      const pull=structuredClone(f.pull),entry=structuredClone(f.entry);
+      if(variant==="moved-pr"&&counts.entry===2)pull.headRefOid=snapshot.base;
+      if(variant==="inactive")entry.state="LOCKED";
+      return {data:{repository:{pullRequest:{...pull,mergeQueueEntry:entry}}}};
+    }
+    if(path.endsWith("/git/ref/heads/main")){counts.base++;return {object:{sha:snapshot.base}};}
+    if(path.endsWith("/git/ref/"+g.head_ref.slice(5))){counts.ref++;if(variant==="missing-ref")throw Error("controlled 404 queue ref removed");return {ref:g.head_ref,object:{type:"commit",sha:g.head_sha}};}
+    throw Error("unexpected controlled read "+path);
+  };
+  const gitFn=(...args)=>{
+    const key=args.join(" ");
+    if(key==="rev-parse HEAD")return g.head_sha;
+    if(key==="rev-parse HEAD^{tree}"||key==="rev-parse "+g.head_sha+"^{tree}")return f.observedTree;
+    if(key==="show -s --format=%P HEAD")return f.gitParents.join(" ");
+    if(key==="merge-tree --write-tree "+snapshot.base+" "+snapshot.head)return f.expectedTree;
+    throw Error("unexpected controlled git "+key);
+  };
+  return {env,http,gitFn,readEvent:()=>f.event,counts};
+}
+async function domainExecute(d,p,ctx){
+  const neg=p==="NEGATIVE",{snapshot,origin}=ctx,c=origin.contract;
+  const e=s5ControlledEvidence(snapshot,origin),group=s5PairBaseline(snapshot,origin);
+  const ev=(v,contract=c)=>{const r=s3Evaluate(contract,v);s3NoAuthority(r);return r;};
+  const has=(r,code,detail)=>r.issues.some(x=>x.code===code&&(!detail||x.detail.includes(detail)));
+  const f=domainGroup(snapshot);
+  const badGroup=(mutate,pattern)=>{const x=structuredClone(f);mutate(x);const r=verifyDomainGroup(x);assert.equal(r.valid,false);assert.match(r.issues.join("; "),pattern);};
+  const goodGroup=()=>{const r=verifyDomainGroup(f);assert.equal(r.valid,true);assert.equal(r.pr,690);};
+  const manifest=()=>readP0690ProtectedSources(snapshot.base).manifest;
+  const scope=(paths,m=manifest())=>validateRcaImpact({planId:"75",changed:paths,fullDiffPaths:paths,prNumber:690,governancePlan:m});
+  switch(d.id){
+    case "PLAN-S3-02":
+      assert.equal(c.activation_authorized,false);assert.ok(has(ev(e),"N16","activation_authorized=false"));
+      if(neg)assert.throws(()=>s3Evaluate({...c,activation_authorized:true},e),/privileged activation must remain disabled/);break;
+    case "PLAN-S3-09":
+      assert.equal(e.review.state,"APPROVED");assert.equal(has(ev(e),"N17"),false);assert.ok(has(ev(e),"N16","activation_authorized=false"));
+      if(neg)assert.ok(has(ev({...e,owner_authorization:null}),"N17","specific owner authorization unverified"));break;
+    case "PLAN-S31-05":
+      assert.equal(has(ev(group),"N16","fresh GitHub App group status absent"),false);
+      if(neg)assert.ok(has(ev({...group,publisher:{...group.publisher,sha:snapshot.head}}),"N16","fresh GitHub App group status absent"));break;
+    case "PLAN-S31-06":
+      goodGroup();if(neg){badGroup(x=>x.gitParents.push(f.event.merge_group.head_sha),/group parentage/);badGroup(x=>x.gitParents.reverse(),/group parentage/);}break;
+    case "PLAN-S31-07":
+      for(const v of [e,group]){assert.equal(has(ev(v),"N17"),false);if(neg){
+        assert.ok(has(ev({...v,review:{...v.review,id:"different-controlled-review"}}),"N17","authorization stale or revoked"));
+        assert.ok(has(ev({...v,review:{...v.review,head:snapshot.base}}),"N12","different head"));}}break;
+    case "PLAN-S31-08":{
+      assert.equal((await resolveDomainContext(domainResolver(snapshot))).valid,true);
+      if(neg){const bad=domainResolver(snapshot,"wrong-event");await assert.rejects(()=>resolveDomainContext(bad),/not a merge_group event/);assert.deepEqual(bad.counts,{base:0,ref:0,entry:0});}break;}
+    case "PLAN-S31-ATOM-A18":
+      goodGroup();if(neg){badGroup(x=>x.entry.pullRequest.number=679,/entry does not belong/);badGroup(x=>x.event.repository.full_name="contaos999999/develop",/repository not authenticated/);}break;
+    case "PLAN-S31-ATOM-A19":{
+      const good=domainResolver(snapshot);assert.equal((await resolveDomainContext(good)).valid,true);assert.deepEqual(good.counts,{base:2,ref:2,entry:2});
+      if(neg)await assert.rejects(()=>resolveDomainContext(domainResolver(snapshot,"moved-pr")),/entry removed, changed or PR moved/);break;}
+    case "PLAN-S31-ATOM-A20":
+      goodGroup();if(neg){await assert.rejects(()=>resolveDomainContext(domainResolver(snapshot,"missing-ref")),/404 queue ref removed/);await assert.rejects(()=>resolveDomainContext(domainResolver(snapshot,"inactive")),/entry missing\/inactive/);}break;
+    case "PLAN-S8-01":
+      assert.equal(has(ev(e),"N12"),false);if(neg)assert.ok(has(ev({...e,review:{...e.review,head:S3_01_BOOTSTRAP}}),"N12","different head"));break;
+    case "PLAN-S9-01":
+      goodGroup();if(neg)badGroup(x=>x.liveBase=snapshot.head,/group base differs from live protected main/);break;
+    case "EMENDA-02":{
+      const m=manifest();assert.equal(m.pr_number,690);assert.equal(m.approved,true);assert.deepEqual(scope([S4_NORM],m).errors,[]);
+      if(neg)assert.match(scope([S4_NORM],{...m,pr_number:691}).errors.join(" "),/manifesto full_diff protegido/);break;}
+    case "EMENDA-04":
+      assert.equal(assertImmutableP0Governance([S4_NORM],"pull_request"),true);assert.deepEqual(scope([S4_NORM]).errors,[]);
+      if(neg)assert.match(scope([S4_NORM,IMMUTABLE_P0_690_MANIFEST]).errors.join(" "),/manifesto protegido #690 imutável/);break;
+    case "EMENDA-06":{
+      const payload={repository:{full_name:S3_01_REPO},pull_request:{number:690,base:{ref:"main",sha:snapshot.base},head:{sha:snapshot.head}}};
+      const verify=payload=>resolvePrContext("pull_request",snapshot.base,snapshot.head,[S4_NORM],"fixture-only",snapshot.base,{payload,gitFn:s3Git,apiGet:async()=>{throw Error("unexpected API");}});
+      assert.equal((await verify(payload)).manifestBase,snapshot.base);
+      if(neg){const x=structuredClone(payload);x.pull_request.base.sha=snapshot.head;await assert.rejects(()=>verify(x),/evento não comprovados/);}break;}
+    case "EMENDA-09":
+      goodGroup();if(neg){badGroup(x=>x.expectedTree=snapshot.head,/group tree differs/);badGroup(x=>x.checkoutTree=snapshot.head,/checkout tree/);}break;
+    case "EMENDA-11":{
+      const from="scripts/auditoria/mission-supervisor.py",to="scripts/auditoria/test_mission_supervisor.py";
+      const rename=old=>parseFullDiffNameStatus(["R100",old,to,""].join("\0"));
+      assert.deepEqual(rename(from),[from,to]);assert.deepEqual(scope(rename(from)).errors,[]);
+      if(neg){const bad=rename("src/unauthorized.ts");assert.ok(bad.includes("src/unauthorized.ts"));assert.match(scope(bad).errors.join(" "),/fora da allowlist full_diff: src\/unauthorized.ts/);}break;}
+    case "EMENDA-12":
+      assert.equal((await fakeEvent("push",[S4_NORM],690)).number,690);
+      if(neg){await assert.rejects(()=>fakeEvent("push",[S4_NORM],690,{gitFn:(...a)=>a[0]==="rev-list"?EVT_HEAD+" "+EVT_BASE:fakeGit(...a)}),/merge da #690 não comprovado/);
+        await assert.rejects(()=>fakeEvent("push",[S4_NORM],690,{apiGet:async path=>path.endsWith("/pulls")?[{number:690}]:{number:690,merged_at:"2026-11-21T00:00:00Z",base:{ref:"main"},merge_commit_sha:PR_HEAD,head:{sha:PR_HEAD}}}),/associação PR\/commit de integração/);}break;
+    case "EMENDA-13":{
+      const reads=[],x=await fakeEvent("push",[S4_NORM],690,{gitFn:(...a)=>{if(a[0]==="show")reads.push(a[1]);return fakeGit(...a);}});
+      assert.equal(x.manifestBase,EVT_BASE);assert.deepEqual(reads,[EVT_BASE+":"+IMMUTABLE_P0_690_MANIFEST]);
+      if(neg)await assert.rejects(()=>fakeEvent("push",[S3_01_CONTRACT],701,{gitFn:(...a)=>{if(a[0]==="show")throw Error("missing protected manifest");return fakeGit(...a);}}),/documento central sem manifesto protegido/);break;}
+    case "EMENDA-14":{
+      const apiGet=async()=>[{number:690},{number:701}];assert.equal((await fakeEvent("push",["docs/frontend/planos/DOC_COMUM.md"],701,{apiGet})).ordinaryDocument,true);
+      if(neg)await assert.rejects(()=>fakeEvent("push",[S4_NORM],690,{apiGet}),/PR ambígua/);break;}
+    case "EMENDA-18":
+      assert.equal(has(ev(e),"N17"),false);
+      if(neg)for(const auth of [{...e.owner_authorization,revoked:true},{...e.owner_authorization,base:snapshot.head}]){assert.equal(e.review.state,"APPROVED");assert.ok(has(ev({...e,owner_authorization:auth}),"N17","authorization stale or revoked"));}break;
+    default:throw Error("undefined material domain");
+  }
+  return domainOutcome(d,p);
+}
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  let promise;
+  for(const [i,d] of DOMAIN_CASES.entries())test(domainName(d,polarity),async()=>{
+    promise??=(async()=>{const ctx=await s3BatchProducerContext(polarity);return {...ctx,claims:domainClaims(ctx.snapshot)};})();
+    const ctx=await promise,{snapshot,origin,claims,...receipt}=ctx;
+    const claim=claims[i];assert.equal(claim.id,d.id);
+    const expected=domainOutcome(d,polarity),observed=await domainExecute(d,polarity,ctx);
+    assert.equal(observed,expected);if(i===DOMAIN_CASES.length-1)assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+    console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),polarity,...receipt,release_stage:"PRE_PROD",test_name:domainName(d,polarity),expected,observed}));
+  });
+}
+
 // Single authenticator for the cumulative material catalog. The existing
 // provider is authoritative; indexed logs avoid a scan/download per claim.
 // Diagnostic records remain partial, not a full semantic ledger or verdict.
@@ -5298,11 +5465,12 @@ async function materialAuthenticateCumulative(){
     {marker:"CONTAOS_SEMANTIC_BATCH3_AUTHENTICATED_V1",claims:S5_BATCH_3.map(d=>s5Claim(d,snapshot,origin))},
     {marker:"CONTAOS_SEMANTIC_BATCH4_AUTHENTICATED_V1",claims:s5PairClaims(snapshot,origin)},
     {marker:"CONTAOS_SEMANTIC_BATCH5_AUTHENTICATED_V1",claims:s5StatePairClaims(snapshot,origin)},
-    {marker:"CONTAOS_SEMANTIC_BATCH6_AUTHENTICATED_V1",claims:s4ScopeClaims(snapshot,origin)}
+    {marker:"CONTAOS_SEMANTIC_BATCH6_AUTHENTICATED_V1",claims:s4ScopeClaims(snapshot,origin)},
+    {marker:"CONTAOS_SEMANTIC_BATCH7_AUTHENTICATED_V1",claims:domainClaims(snapshot)}
   ];
   const claims=groups.flatMap(g=>g.claims);
   const byId=new Map(claims.map(c=>[c.id,c]));
-  assert.equal(claims.length,175);assert.equal(byId.size,claims.length);
+  assert.equal(claims.length,195);assert.equal(byId.size,claims.length);
   const receipts=new Map(claims.map(c=>[c.id,{}]));
   const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
   assert.equal(listing.total_count,listing.workflow_runs.length);
@@ -5417,9 +5585,10 @@ function materialBuildWorkCatalog(base,head){
     ...S5_BATCH_3.map(d=>[s5Id(d),[s5TestName(d,"POSITIVE"),s5TestName(d,"NEGATIVE")]]),
     ...S5_PAIRS_4.map(p=>[p.id,[s5PairTestName(p,"POSITIVE"),s5PairTestName(p,"NEGATIVE")]]),
     ...S5_STATE_PAIRS.map(p=>[p.id,[s5StateTestName(p,"POSITIVE"),s5StateTestName(p,"NEGATIVE")]]),
-    ...S4_SCOPE_CASES.map(d=>[d.id,[s4Name(d,"POSITIVE"),s4Name(d,"NEGATIVE")]])
+    ...S4_SCOPE_CASES.map(d=>[d.id,[s4Name(d,"POSITIVE"),s4Name(d,"NEGATIVE")]]),
+    ...DOMAIN_CASES.map(d=>[d.id,[domainName(d,"POSITIVE"),domainName(d,"NEGATIVE")]])
   ]);
-  assert.equal(candidateTests.size,175);
+  assert.equal(candidateTests.size,195);
   const items=[];
   const add=(kind,id,family,sourceIds,dependencies,details)=>{
     assert.ok(sourceIds.length);
@@ -5516,7 +5685,7 @@ function materialValidateWorkCatalog(catalog,canonicalIds){
   }
   assert.equal(seen.size,canonicalIds.size);assert.equal(seen.size,9952);
   assert.deepEqual(kindCounts,{RULE:137,SENTENCE:381,SOURCE:118,PAIR:9316});
-  assert.equal(witnessSlots,19904);assert.equal(candidates,175);
+  assert.equal(witnessSlots,19904);assert.equal(candidates,195);
   assert.deepEqual(catalog.counts,{rules:137,sentences:381,sources:118,pairs:9316,records:9952,witness_slots:19904});
   return {kindCounts,candidates,pending_definitions:seen.size-candidates,records:seen.size,witnessSlots,shards:catalog.shards.length};
 }
