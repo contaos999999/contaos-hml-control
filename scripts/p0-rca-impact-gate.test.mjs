@@ -12,6 +12,7 @@ import { validateRcaImpact, verifyRcaOperational, runCase, parseFullDiffNameStat
   PRECERT_REQUIRED_CHECKS, ADVERSARIAL_V2_LENSES, ADVERSARIAL_V2_STEP_NAMES,
   ADVERSARIAL_V2_CHECK_NAME, ADVERSARIAL_V2_CAUSAL_CASES, classifyGithubReadError, validateAssistantPrecertRelease,
   parseAssistantPreaudit, verifyAssistantPrecertInGithub,
+  createSemanticGithubEvidenceProvider, semanticClaimSha256,
   auditFullProtocolCoverage, auditNormativeSemanticCompleteness, PROTECTED_SEMANTIC_SOURCES, inventoryProtectedSemanticLines, analyzeSemanticCorpusForReview, assembleSemanticContradictionDossier, writeSemanticDossierJsonl, validatePrioritySemanticDisputes, executePriorityCausalCounterproofs, materialReviewOfReverseGaps, executeSemanticCorpusIntegrityMutants, P0_REVERSE_GAP_REVIEWS, P0_PRIORITY_CAUSAL_MODELS, P0_PRIORITY_CAUSAL_PROBES, analyzePrioritySemanticProposals, P0_PRIORITY_SEMANTIC_PROPOSALS, P0_SEMANTIC_PRIORITY_DISPUTES, verifySemanticSourceClaims, inventorySemanticSentenceCandidates, buildSevenAxisSemanticBacklog, auditSemanticReverseCoverage, assessSemanticPreauditGate, assessSemanticCompletenessGate, validateSevenAxisSemanticBacklog, attestFullProtocolExecutions, parseFullProtocolSuiteResult, attestProtectedNormativeSources, verifyPrecertRunOrigin, classifyPrecertReadiness } from "./p0-rca-impact-gate.mjs";
 
 
@@ -2849,6 +2850,7 @@ test("P0 SEMANTIC GATE fixture only: all 9316 pairs do not bypass authentication
     "P0 SEMANTIC_CLAIM_BINDING_MISSING: provider cannot verify exact proposition digest; "+
     JSON.stringify({issues:bound.issues,calls:strictProviderCalls}));
   assert.equal(strictProviderCalls,originalClaims.size*2);
+  assert.match(bound.corpus_sha256,/^[0-9a-f]{64}$/);
   const changedClaim=await assessSemanticPreauditGate({...preauditInput,
     release_stage:"PRE_PROD",
     rules:preauditInput.rules.map((row,index)=>index===0?
@@ -2857,6 +2859,7 @@ test("P0 SEMANTIC GATE fixture only: all 9316 pairs do not bypass authentication
   assert.equal(changedClaim.release,"NO_GO",
     "P0 SEMANTIC_REPLAY_CHANGED_CLAIM: stale witness must not authenticate altered interpretation");
   assert.match(changedClaim.issues.join(" "),/SEMANTIC_POSITIVE_WITNESS_NOT_AUTHENTICATED/);
+  assert.equal(changedClaim.corpus_sha256,null);
 
   const withoutWitness=await assessSemanticPreauditGate({...preauditInput,
     authenticateWitness:null});
@@ -3695,4 +3698,122 @@ test("P0 #863 corpus integrity: same cardinality cannot hide replaced source or 
     assert.deepEqual([out.rule_count,out.source_count,out.sentence_count,out.pair_count],[137,118,381,9316]);
   }
   assert.equal(calls,0);
+});
+
+
+// Pure transport fixtures, not material witnesses. The default CLI uses
+// authenticated GitHub GET and immutable Git blobs; these tests cannot certify.
+function semanticLiveTransportFixture(){
+  const head="a".repeat(40),base="b".repeat(40),blob="c".repeat(40);
+  const repo="contaos999999/contaos-hml-control";
+  const prefix="/repos/"+repo;
+  const pr={number:690,state:"open",draft:false,merged:false,user:{login:"contaos9999"},
+    head:{sha:head,ref:"build/p0-abs-fiscal-universal",repo:{full_name:repo}},
+    base:{sha:base,ref:"main",repo:{full_name:repo}}};
+  const main={object:{sha:base}},reviews=[];
+  const run={id:77,head_sha:head,run_attempt:1,head_branch:pr.head.ref,
+    event:"pull_request",path:".github/workflows/contaos-frontend-zero-drift.yml",
+    repository:{full_name:repo},pull_requests:[{number:690,head:{sha:head},base:{sha:base}}],
+    status:"completed",conclusion:"success"};
+  const job={id:88,run_id:77,head_sha:head,name:"ContaOS Frontend Zero-Drift",
+    status:"completed",conclusion:"success",
+    steps:[{name:"Material case",status:"completed",conclusion:"success"}]};
+  const receipt={schema:"contaos.semantic-witness.v1",record_id:"PLAN-S3-01",
+    claim_sha256:"d".repeat(64),polarity:"POSITIVE",head,base,
+    release_stage:"PRE_PROD",run_id:77,run_attempt:1,job_id:88,
+    source_path:"scripts/p0-rca-impact-gate.test.mjs",source_blob:blob,
+    test_name:"material source-bound fixture case",step_name:"Material case",
+    expected:"AUTHORIZED_STATE",observed:"AUTHORIZED_STATE"};
+  const fixture={pr,main,reviews,run,job,receipt,log:
+    "# CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify(receipt)+"\n"+
+    "ok 1 - "+receipt.test_name+"\n",blob};
+  const witness={...receipt,run_url:"https://github.com/"+repo+"/actions/runs/77",
+    log_sha256:createHash("sha256").update(fixture.log).digest("hex")};
+  const context={base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",
+    claim_sha256:receipt.claim_sha256,corpus_sha256:"e".repeat(64)};
+  const api=async path=>{
+    if(path===prefix+"/pulls/690")return structuredClone(fixture.pr);
+    if(path===prefix+"/git/ref/heads/main")return structuredClone(fixture.main);
+    if(path===prefix+"/actions/runs/77")return structuredClone(fixture.run);
+    if(path===prefix+"/actions/jobs/88")return structuredClone(fixture.job);
+    if(path===prefix+"/actions/runs/77/attempts/1/jobs?per_page=100")
+      return {total_count:1,jobs:[structuredClone(fixture.job)]};
+    throw Error("unexpected fixture endpoint");
+  };
+  const options={head,base,token:"TEST_FIXTURE_NOT_A_TOKEN",api,
+    list:async path=>{assert.equal(path,prefix+"/pulls/690/reviews");return structuredClone(fixture.reviews);},
+    readLog:async id=>{assert.equal(id,88);return fixture.log;},
+    readBlob:async(path,sha)=>{assert.equal(path,receipt.source_path);assert.equal(sha,head);return fixture.blob;}};
+  return {fixture,witness,context,options,head,base};
+}
+test("P0 SEMANTIC LIVE exact claim, attempt, source and log provenance",async()=>{
+  const x=semanticLiveTransportFixture();
+  const p=await createSemanticGithubEvidenceProvider(x.options);
+  const call=(w=x.witness,c=x.context,kind="POSITIVE")=>
+    p.authenticateWitness(w,x.head,w.record_id,kind,c);
+  assert.equal(await call(),true,"positive transport fixture must remain usable");
+  assert.equal(await call(x.witness,{...x.context,claim_sha256:"f".repeat(64)}),false);
+  assert.equal(await call(x.witness,x.context,"NEGATIVE"),false);
+  for(const patch of [{run_attempt:2},{log_sha256:"0".repeat(64)},
+    {source_blob:"0".repeat(40)},{test_name:"wrong native test name"},
+    {observed:"DENIED_STATE"},{run_url:"https://example.invalid/77"},
+    {record_id:"PLAN-S3-02"}])
+    assert.equal(await call({...x.witness,...patch}),false,JSON.stringify(patch));
+  for(const mutate of [
+    f=>{f.run.conclusion="failure";},
+    f=>{f.run.run_attempt=2;},
+    f=>{f.job.steps[0].conclusion="skipped";},
+    f=>{f.blob="0".repeat(40);},
+    f=>{f.log=f.log.replace("ok 1 - ","not ok 1 - ");},
+    f=>{f.log+=f.log;},
+  ]){
+    const y=semanticLiveTransportFixture();mutate(y.fixture);
+    const q=await createSemanticGithubEvidenceProvider(y.options);
+    const w={...y.witness,log_sha256:createHash("sha256").update(y.fixture.log).digest("hex")};
+    assert.equal(await q.authenticateWitness(w,y.head,w.record_id,"POSITIVE",y.context),false);
+  }
+  assert.equal(semanticClaimSha256({id:"a",base:"b",witness:{id:1}}),
+    semanticClaimSha256({base:"b",id:"a",witness:{id:2},assisted_review_id:5}));
+  assert.notEqual(semanticClaimSha256({id:"a",interpretation:"first"}),
+    semanticClaimSha256({id:"a",interpretation:"second"}));
+});
+test("P0 SEMANTIC LIVE late native veto and stale producer readback",async()=>{
+  for(const change of [
+    f=>{f.main.object.sha="f".repeat(40);},
+    f=>{f.run.run_attempt=2;},
+    f=>{f.log+="changed";},
+    f=>{f.reviews.push({id:6,commit_id:f.pr.head.sha,user:{login:"Edivan5002"},
+      state:"CHANGES_REQUESTED",submitted_at:"2026-11-28T13:00:00Z"});},
+  ]){
+    const x=semanticLiveTransportFixture();
+    const p=await createSemanticGithubEvidenceProvider(x.options);
+    assert.equal(await p.authenticateWitness(x.witness,x.head,x.witness.record_id,"POSITIVE",x.context),true);
+    assert.equal(await p.readback(),true);
+    change(x.fixture);assert.equal(await p.readback(),false);
+  }
+});
+test("P0 SEMANTIC LIVE assisted native review binds full corpus digest",async()=>{
+  const x=semanticLiveTransportFixture();
+  const report="Synthetic test of report provenance only, not actual material review. ".repeat(8);
+  const review={head:x.head,base:x.base,review_id:9,author:"contaos9999",reviewer:"Edivan5002",
+    state:"APPROVED",scope:"FULL_SEMANTIC_CORPUS",modality:"ASSISTED_PRE_PROD",
+    contradiction_completed:true,authorship_independent:false,report,
+    report_sha256:createHash("sha256").update(report).digest("hex"),
+    corpus_sha256:x.context.corpus_sha256};
+  const marker={schema:"contaos.semantic-assisted-review.v1",head:x.head,base:x.base,
+    release_stage:"PRE_PROD",scope:review.scope,modality:review.modality,
+    report_sha256:review.report_sha256,corpus_sha256:review.corpus_sha256,
+    contradiction_completed:true,author:"contaos9999",reviewer:"edivan5002"};
+  x.fixture.reviews.push({id:9,commit_id:x.head,user:{login:"Edivan5002"},
+    state:"APPROVED",submitted_at:"2026-11-28T13:00:00Z",
+    body:report+"\n<!-- CONTAOS_SEMANTIC_ASSISTED_REVIEW_V1\n"+JSON.stringify(marker)+"\n-->"});
+  const p=await createSemanticGithubEvidenceProvider(x.options);
+  assert.equal(await p.authenticateAssisted(review,x.head,x.context),true);
+  assert.equal(await p.authenticateAssisted(review,x.head,{...x.context,corpus_sha256:"0".repeat(64)}),false);
+  assert.equal(await p.authenticateAssisted({...review,review_id:10},x.head,x.context),false);
+  assert.equal(await p.authenticateAssisted({...review,authorship_independent:true},x.head,x.context),false);
+  assert.equal(await p.authenticateAssisted(review,x.head,{...x.context,release_stage:"PROD"}),false);
+  x.fixture.reviews.push({id:10,commit_id:x.head,user:{login:"Edivan5002"},
+    state:"CHANGES_REQUESTED",submitted_at:"2026-11-28T13:05:00Z"});
+  await assert.rejects(createSemanticGithubEvidenceProvider(x.options),/SEMANTIC_LIVE_NATIVE_VETO/);
 });

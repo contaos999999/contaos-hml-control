@@ -1090,10 +1090,10 @@ FULL_PROTOCOL_CASES.push(...[
 // even when all existing names and tests remain green.
 // Candidate protocol snapshot §5.10–5.12: append-only material evidence,
 // still NO-GO. Binding is reviewed in PR #690, not independently approved.
-const FULL_PROTOCOL_GIT_BLOB="857d73a44bce5917d64aad6fca6df987ab823321";
+const FULL_PROTOCOL_GIT_BLOB="adca4304d93303d17fc998facaff67c93886ab1e";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
   python:"33462488ae65e51db73aef5d14c72cec7e6fa894",
-  rca:"d0bea54b09eb379cd32d1391cf34c9d100d1731e",
+  rca:"0f4e047daa935102d89c6825afd3a93c85ee58bf",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic
@@ -1142,7 +1142,11 @@ FULL_PROTOCOL_CASES.push(
   {id:"MODALITY-863-PRIORITY",file:"rca",pattern:"P0 #863 review stage priority models"},
   {id:"SEMANTIC-CORPUS-EMPTY",file:"rca",pattern:"P0 #863 RED: verified flags cannot replace protected corpus"},
   {id:"SEMANTIC-CORPUS-SUBSET",file:"rca",pattern:"P0 #863 RED: source-bound subset cannot masquerade"},
-  {id:"SEMANTIC-CORPUS-CONTENT",file:"rca",pattern:"P0 #863 corpus integrity: same cardinality"}
+  {id:"SEMANTIC-CORPUS-CONTENT",file:"rca",pattern:"P0 #863 corpus integrity: same cardinality"},
+  {id:"SEMANTIC-LIVE-CLAIM",file:"rca",pattern:"P0 SEMANTIC GATE fixture only"},
+  {id:"SEMANTIC-LIVE-ORIGIN",file:"rca",pattern:"P0 SEMANTIC LIVE exact claim"},
+  {id:"SEMANTIC-LIVE-READBACK",file:"rca",pattern:"P0 SEMANTIC LIVE late native veto"},
+  {id:"SEMANTIC-LIVE-ASSISTED",file:"rca",pattern:"P0 SEMANTIC LIVE assisted native review"}
 );
 const ACTIVATION_ONLY_PROTOCOL_IDS=new Set([
   "S3-N17C-THIRD-AUTHOR","S3-N17C-TWO-APPROVALS","S3-N17C-EXTERNAL",
@@ -1969,6 +1973,249 @@ export function auditSemanticReverseCoverage(inventory,worklist){
  * sentence candidates, source lines and unordered interactions must be
  * adjudicated. Trusted read-only evidence providers are required.
  */
+
+/** Canonical claim binding. Review ids are excluded so PREAUDIT and FINAL
+ * can consume the same immutable proposition; actual evidence is bound
+ * separately. All other fields, including source, axes, head and base, enter
+ * the digest. No witness generated or approved by this function. */
+function semanticCanonicalJson(value){
+  const order=v=>Array.isArray(v)?v.map(order):
+    v!==null&&typeof v==="object"?Object.fromEntries(
+      Object.keys(v).sort().map(k=>[k,order(v[k])])):v;
+  return JSON.stringify(order(value));
+}
+export function semanticClaimSha256(row){
+  const {witness,negative_witness,independent_review_id,assisted_review_id,...facts}=row;
+  return createHash("sha256").update(semanticCanonicalJson(facts)).digest("hex");
+}
+function semanticCorpusSha256(rows){
+  const records=rows.map(row=>[row.id,semanticClaimSha256(row),
+    row.witness,row.negative_witness]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  return createHash("sha256").update(semanticCanonicalJson(records)).digest("hex");
+}
+const SEMANTIC_WITNESS_MARKER="CONTAOS_SEMANTIC_WITNESS_V1 ";
+const SEMANTIC_REVIEW_MARKER="CONTAOS_SEMANTIC_ASSISTED_REVIEW_V1";
+const SEMANTIC_WITNESS_FIELDS=[
+  "schema","record_id","claim_sha256","polarity","head","base","release_stage",
+  "run_id","run_attempt","job_id","source_path","source_blob","test_name",
+  "step_name","expected","observed",
+];
+const SEMANTIC_PRODUCERS=Object.freeze({
+  "ContaOS Frontend Zero-Drift":{
+    workflow:".github/workflows/contaos-frontend-zero-drift.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs","scripts/ci/merge-group-context.test.mjs"]},
+  "P0-ABS Adversarial V2 executavel":{
+    workflow:".github/workflows/contaos-auditoria-controller.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs","scripts/ci/merge-group-context.test.mjs",
+      "scripts/auditoria/test_mission_supervisor.py"]},
+  "Controlador offline Windows":{
+    workflow:".github/workflows/contaos-auditoria-controller.yml",
+    sources:["scripts/auditoria/test_mission_supervisor.py"]},
+});
+const semanticHashValid=x=>typeof x==="string"&&/^[0-9a-f]{64}$/.test(x);
+const semanticPositiveId=x=>Number.isSafeInteger(x)&&x>0;
+const semanticReceiptKey=(id,polarity)=>JSON.stringify([id,polarity]);
+
+/** Real PRE_PROD provider. The default transport is authenticated GET only.
+ * Injection points exist solely for tests. Metadata/receipt integrity does not
+ * adjudicate the normative truth of an executed case. No write authority. */
+export async function createSemanticGithubEvidenceProvider({
+  head,base,token=process.env.GITHUB_TOKEN,
+  api=p=>http(p,token),
+  list=p=>fetchAllPrecert(p,token),
+  readLog=id=>http("/repos/"+REPO+"/actions/jobs/"+id+"/logs",token,true),
+  readBlob=(path,sha)=>git("rev-parse",sha+":"+path),
+}={}){
+  if(!token||!validSha(head)||!validSha(base))throw Error("SEMANTIC_LIVE_IDENTITY_MISSING");
+  const prefix="/repos/"+REPO;
+  const login=x=>typeof x==="string"?x.toLowerCase():"";
+  const readSnapshot=async()=>{
+    const [pr,main,reviews]=await Promise.all([
+      api(prefix+"/pulls/690"),api(prefix+"/git/ref/heads/main"),
+      list(prefix+"/pulls/690/reviews"),
+    ]);
+    if(pr?.number!==690||pr.state!=="open"||pr.merged!==false||pr.draft!==false||
+       pr.head?.sha!==head||pr.base?.sha!==base||pr.base?.ref!=="main"||
+       pr.head?.ref!=="build/p0-abs-fiscal-universal"||
+       pr.head?.repo?.full_name!==REPO||pr.base?.repo?.full_name!==REPO||
+       login(pr.user?.login)!=="contaos9999"||main?.object?.sha!==base||
+       !Array.isArray(reviews)||new Set(reviews.map(x=>x.id)).size!==reviews.length)
+      throw Error("SEMANTIC_LIVE_PR_OR_BASE_CHANGED");
+    const sorted=[...reviews].sort((a,b)=>
+      String(a.submitted_at||"").localeCompare(String(b.submitted_at||""))||a.id-b.id);
+    const decisive=new Map();
+    for(const review of sorted)
+      if(review.commit_id===head&&login(review.user?.login)&&
+         ["APPROVED","CHANGES_REQUESTED","DISMISSED"].includes(review.state))
+        decisive.set(login(review.user.login),review);
+    if([...decisive.values()].some(x=>x.state==="CHANGES_REQUESTED"))
+      throw Error("SEMANTIC_LIVE_NATIVE_VETO");
+    return {pr:690,head,base,reviews:sorted,decisive};
+  };
+  const initial=await readSnapshot();
+  const runs=new Map(),jobs=new Map(),attempts=new Map(),logs=new Map(),blobs=new Map();
+  const once=(map,key,get)=>{
+    if(!map.has(key))map.set(key,Promise.resolve().then(get));
+    return map.get(key);
+  };
+  const getRun=id=>api(prefix+"/actions/runs/"+id);
+  const getJob=id=>api(prefix+"/actions/jobs/"+id);
+  const getAttempt=(id,n)=>api(prefix+"/actions/runs/"+id+"/attempts/"+n+"/jobs?per_page=100");
+  const getLog=async id=>{
+    const raw=await readLog(id);
+    if(typeof raw!=="string"||!raw.length||Buffer.byteLength(raw)>64*1024*1024)
+      throw Error("SEMANTIC_LIVE_LOG_UNAVAILABLE");
+    const digest=createHash("sha256").update(raw).digest("hex");
+    const receipts=new Map(),passed=new Set(),python=[];
+    for(const original of raw.split(/\r?\n/)){
+      const line=original.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"")
+        .replace(/\x1b\[[0-9;]*m/g,"").trim();
+      const normalized=line.startsWith("# ")?line.slice(2):line;
+      if(normalized.startsWith(SEMANTIC_WITNESS_MARKER)){
+        const row=JSON.parse(normalized.slice(SEMANTIC_WITNESS_MARKER.length));
+        const key=semanticReceiptKey(row?.record_id,row?.polarity);
+        if(receipts.has(key))throw Error("SEMANTIC_LIVE_DUPLICATE_RECEIPT");
+        receipts.set(key,row);
+      }
+      const tap=/^ok [1-9]\d* - (.+)$/.exec(line);
+      if(tap)passed.add(tap[1].replaceAll("\\#","#"));
+      if(/^test_[A-Za-z0-9_]+ \(.+\) \.\.\. ok$/.test(line))python.push(line.split(" (")[0]);
+    }
+    return {digest,receipts,passed,python:new Set(python)};
+  };
+  const checkContext=context=>context?.base===base&&
+    context.release_stage==="PRE_PROD"&&context.modality==="ASSISTED_PRE_PROD";
+  const authenticateWitness=async(w,actualHead,id,kind,context)=>{
+    try{
+      if(!checkContext(context)||actualHead!==head||!w||
+        !["POSITIVE","NEGATIVE"].includes(kind)||!hasText(id)||
+        w.schema!=="contaos.semantic-witness.v1"||
+        w.record_id!==id||w.polarity!==kind||w.head!==head||w.base!==base||
+        w.release_stage!=="PRE_PROD"||!semanticHashValid(context.claim_sha256)||
+        w.claim_sha256!==context.claim_sha256||
+        !semanticHashValid(w.log_sha256)||!validSha(w.source_blob)||
+        ![w.run_id,w.run_attempt,w.job_id].every(semanticPositiveId)||
+        w.run_url!=="https://github.com/"+REPO+"/actions/runs/"+w.run_id||
+        !hasText(w.test_name)||w.test_name.length<10||
+        w.test_name===w.source_path||!hasText(w.step_name)||
+        !hasText(w.expected)||!hasText(w.observed)||w.expected!==w.observed)
+        return false;
+      const [run,job]=await Promise.all([
+        once(runs,w.run_id,()=>getRun(w.run_id)),
+        once(jobs,w.job_id,()=>getJob(w.job_id)),
+      ]);
+      const producer=SEMANTIC_PRODUCERS[job?.name];
+      if(!producer||!producer.sources.includes(w.source_path)||
+        run?.id!==w.run_id||run.head_sha!==head||run.run_attempt!==w.run_attempt||
+        run.status!=="completed"||run.conclusion!=="success"||
+        run.event!=="pull_request"||run.path!==producer.workflow||
+        run.head_branch!=="build/p0-abs-fiscal-universal"||
+        run.repository?.full_name!==REPO||
+        !run.pull_requests?.some(x=>x.number===690&&x.head?.sha===head&&x.base?.sha===base)||
+        job.id!==w.job_id||job.run_id!==w.run_id||job.head_sha!==head||
+        job.status!=="completed"||job.conclusion!=="success"||
+        !Array.isArray(job.steps)||job.steps.filter(x=>x.name===w.step_name&&
+          x.status==="completed"&&x.conclusion==="success").length!==1)
+        return false;
+      const [aj,log,blob]=await Promise.all([
+        once(attempts,w.run_id+":"+w.run_attempt,()=>getAttempt(w.run_id,w.run_attempt)),
+        once(logs,w.job_id,()=>getLog(w.job_id)),
+        once(blobs,w.source_path,()=>readBlob(w.source_path,head)),
+      ]);
+      if(!Array.isArray(aj?.jobs)||aj.total_count!==aj.jobs.length||
+        aj.jobs.filter(x=>x.id===w.job_id&&x.run_id===w.run_id&&x.head_sha===head&&
+          x.name===job.name&&x.status==="completed"&&x.conclusion==="success").length!==1||
+        blob!==w.source_blob||log.digest!==w.log_sha256)
+        return false;
+      const receipt=log.receipts.get(semanticReceiptKey(id,kind));
+      const expected=Object.fromEntries(SEMANTIC_WITNESS_FIELDS.map(k=>[k,w[k]]));
+      return !!receipt&&isDeepStrictEqual(receipt,expected)&&
+        (w.source_path.endsWith(".py")?log.python.has(w.test_name):log.passed.has(w.test_name));
+    }catch{return false;}
+  };
+  const authenticateAssisted=async(r,actualHead,context)=>{
+    try{
+      if(!checkContext(context)||actualHead!==head||!r||
+        r.head!==head||r.base!==base||
+        r.modality!=="ASSISTED_PRE_PROD"||r.scope!=="FULL_SEMANTIC_CORPUS"||
+        r.state!=="APPROVED"||r.contradiction_completed!==true||
+        r.authorship_independent===true||login(r.author)!=="contaos9999"||
+        login(r.reviewer)!=="edivan5002"||!semanticPositiveId(r.review_id)||
+        !semanticHashValid(context.corpus_sha256)||r.corpus_sha256!==context.corpus_sha256||
+        !semanticHashValid(r.report_sha256)||typeof r.report!=="string"||
+        r.report.trim().length<400||createHash("sha256").update(r.report).digest("hex")!==r.report_sha256)
+        return false;
+      const native=initial.decisive.get("edivan5002");
+      if(native?.id!==r.review_id||native.state!=="APPROVED"||native.commit_id!==head||
+        typeof native.body!=="string"||!native.body.includes(r.report))return false;
+      const re=new RegExp("<!-- "+SEMANTIC_REVIEW_MARKER+"\\s*\\n([\\s\\S]*?)\\n-->","g");
+      const markers=[...native.body.matchAll(re)];
+      if(markers.length!==1)return false;
+      const record=JSON.parse(markers[0][1]);
+      return isDeepStrictEqual(record,{
+        schema:"contaos.semantic-assisted-review.v1",head,base,
+        release_stage:"PRE_PROD",scope:"FULL_SEMANTIC_CORPUS",
+        modality:"ASSISTED_PRE_PROD",report_sha256:r.report_sha256,
+        corpus_sha256:r.corpus_sha256,contradiction_completed:true,
+        author:"contaos9999",reviewer:"edivan5002",
+      });
+    }catch{return false;}
+  };
+  const readback=async()=>{
+    try{
+      const latest=await readSnapshot();
+      if(!isDeepStrictEqual(initial.reviews,latest.reviews))return false;
+      for(const [id,promise] of runs)
+        if(!isDeepStrictEqual(await promise,await getRun(id)))return false;
+      for(const [id,promise] of jobs)
+        if(!isDeepStrictEqual(await promise,await getJob(id)))return false;
+      for(const [id,promise] of logs)
+        if((await promise).digest!==(await getLog(id)).digest)return false;
+      return true;
+    }catch{return false;}
+  };
+  return {authenticateWitness,authenticateAssisted,readback};
+}
+
+/** Diagnostic consumer for a real, separately produced material ledger.
+ * No automatic verdict is generated from the exported worklist. */
+export async function auditSemanticMaterialLive(ledger,{token=process.env.GITHUB_TOKEN}={}){
+  if(!ledger||ledger.schema!=="contaos.semantic-material-ledger.v1"||
+    ledger.release_stage!=="PRE_PROD"||!["PREAUDIT","FINAL"].includes(ledger.stage)||
+    !validSha(ledger.head)||!validSha(ledger.base)||ledger.independent!=null||
+    !["rules","sentences","sources","interactions"].every(k=>Array.isArray(ledger[k])))
+    throw Error("SEMANTIC_MATERIAL_LEDGER_INVALID");
+  const {head,base}=ledger;
+  const checked=git("rev-parse","HEAD");
+  if(checked!==head&&(
+    git("rev-parse","HEAD^1")!==base||git("rev-parse","HEAD^2")!==head||
+    git("rev-parse","HEAD^{tree}")!==git("rev-parse",head+"^{tree}")))
+    throw Error("SEMANTIC_MATERIAL_CHECKOUT_CHANGED");
+  const {semanticSources}=readP0690ProtectedSources(base);
+  const inventory=inventoryProtectedSemanticLines(semanticSources);
+  const worklist=buildSevenAxisSemanticBacklog(inventory);
+  const sentenceInventory=inventorySemanticSentenceCandidates(inventory);
+  const reverseCoverage=auditSemanticReverseCoverage(inventory,worklist);
+  const provider=await createSemanticGithubEvidenceProvider({head,base,token});
+  const result=await assessSemanticGate({
+    inventory,worklist,sentenceInventory,reverseCoverage,head,base,
+    release_stage:"PRE_PROD",stage:ledger.stage,
+    rules:ledger.rules,sentences:ledger.sentences,sources:ledger.sources,
+    interactions:ledger.interactions,assisted:ledger.assisted??null,
+    authenticateWitness:provider.authenticateWitness,
+    authenticateAssisted:provider.authenticateAssisted,
+  });
+  if(result.release!=="NO_GO"&&!await provider.readback()){
+    result.semantic_completeness="INCONCLUSIVE";
+    result.corpus_sha256=null;
+    result.assisted_review_id=null;
+    if(ledger.stage==="PREAUDIT")result.semantic_preaudit="INCONCLUSIVE";
+    result.release="NO_GO";
+    result.issues.push("SEMANTIC_LIVE_POST_READBACK_CHANGED");
+  }
+  return result;
+}
+
 async function assessSemanticGate({
   inventory,worklist,sentenceInventory,reverseCoverage,
   rules=[],sentences=[],sources=[],interactions=[],
@@ -2144,13 +2391,16 @@ async function assessSemanticGate({
      (!preaudit&&((preProd&&typeof authenticateAssisted!=="function")||
        (prod&&typeof authenticateIndependent!=="function"))))
     fail("SEMANTIC_AUTHENTICATED_CONTRADICTION_MISSING");
+  let authenticatedCorpusSha256=null;
   // Authenticate only once all the local evidence is complete. Do not
   // perform thousands of calls for an incomplete or fabricated ledger.
   if(issues.length===0){
     try {
       // The external read-only authenticator must verify the exact review,
       // report digest, current base and authority; unit callbacks are fixtures.
-      const context={base,release_stage,modality,policy};
+      authenticatedCorpusSha256=semanticCorpusSha256(allClaims);
+      const context={base,release_stage,modality,policy,
+        corpus_sha256:authenticatedCorpusSha256};
       if(!preaudit&&preProd&&await authenticateAssisted(assisted,head,context)!==true)
         fail("SEMANTIC_ASSISTED_REVIEW_NOT_AUTHENTICATED");
       if(!preaudit&&prod&&await authenticateIndependent(independent,head,context)!==true)
@@ -2158,10 +2408,11 @@ async function assessSemanticGate({
       const all=[...rules,...sentences,...sources,...interactions];
       if(issues.length===0)
         for(const row of all){
-          if(await authenticateWitness(row.witness,head,row.id,"POSITIVE",context)!==true){
+          const claimContext={...context,claim_sha256:semanticClaimSha256(row)};
+          if(await authenticateWitness(row.witness,head,row.id,"POSITIVE",claimContext)!==true){
             fail("SEMANTIC_POSITIVE_WITNESS_NOT_AUTHENTICATED: "+row.id);break;
           }
-          if(await authenticateWitness(row.negative_witness,head,row.id,"NEGATIVE",context)!==true){
+          if(await authenticateWitness(row.negative_witness,head,row.id,"NEGATIVE",claimContext)!==true){
             fail("SEMANTIC_NEGATIVE_WITNESS_NOT_AUTHENTICATED: "+row.id);break;
           }
         }
@@ -2170,6 +2421,7 @@ async function assessSemanticGate({
   return {schema:preaudit?"contaos.semantic-preaudit-gate.v1":
       "contaos.semantic-completeness-gate.v1",
     stage,head,base,release_stage,review_modality:modality,required_review_by_stage:AUDIT_MODALITY_BY_STAGE,
+    corpus_sha256:issues.length?null:authenticatedCorpusSha256,
     rule_count:expectedRules.length,sentence_count:expectedSentences.length,
     source_count:expectedSources.length,pair_count:pairs.length,
     supplied:{rules:rules.length,sentences:sentences.length,
@@ -3157,6 +3409,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) ===
       // Export succeeded as worklist, NOT semantic certification.
     }catch(e){console.error("SEMANTIC_DOSSIER_EXPORT_FAIL: "+e.message);
       process.exitCode=1;}
+  } else if (process.argv.includes("--audit-semantic-material")) {
+    try{
+      const arg=process.argv.find(x=>x.startsWith("--ledger="));
+      if(!arg||arg.length<=9)throw Error("SEMANTIC_MATERIAL_LEDGER_REQUIRED");
+      const bytes=readFileSync(arg.slice(9));
+      if(bytes.length>128*1024*1024)throw Error("SEMANTIC_MATERIAL_LEDGER_TOO_LARGE");
+      const out=await auditSemanticMaterialLive(JSON.parse(bytes.toString("utf8")));
+      console.log(JSON.stringify(out));
+      if(out.release==="NO_GO")process.exitCode=1;
+    }catch(e){
+      console.error("SEMANTIC_MATERIAL_LIVE BLOCKED: "+e.message);
+      process.exitCode=1;
+    }
   } else if (process.argv.includes("--audit-semantic-inventory")) {
     try{
       const base=process.env.INPUT_PREAUDIT_BASE||git("rev-parse","origin/main");
