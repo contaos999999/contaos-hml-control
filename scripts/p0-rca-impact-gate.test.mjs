@@ -4931,6 +4931,162 @@ if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
 }
 
 
+
+// Material batch 5: the two contract state transitions excluded from the
+// ordinary evidence-only coexistence matrix have distinct control flow.
+// N01 retains evidence diagnostics; N10 short-circuits, but never releases.
+// The mutually exclusive state case is rejected by the actual contract parser.
+const S5_STATE_PAIRS=(()=>{
+  const ordinary=new Set(S5_PAIRS_4.map(p=>p.id));
+  return S5_BATCH_3.flatMap((left,i)=>S5_BATCH_3.slice(i+1).map(right=>({
+    left,right,id:s5Id(left)+"|"+s5Id(right)
+  }))).filter(p=>!ordinary.has(p.id));
+})();
+const s5StateTestName=(p,polarity)=>"P0 MATERIAL PAIR "+p.id+" "+polarity+" state precedence";
+function s5StatePairClaims(snapshot,origin){
+  const byN=new Map(S5_BATCH_3.map(d=>[d.n,s5Claim(d,snapshot,origin)]));
+  assert.equal(S5_STATE_PAIRS.length,31);
+  return S5_STATE_PAIRS.map(p=>{
+    const a=byN.get(p.left.n),b=byN.get(p.right.n);
+    const stateOnly=[p.left.n,p.right.n].includes(1)&&[p.left.n,p.right.n].includes(10);
+    const cancelled=[p.left.n,p.right.n].includes(10);
+    const other=[p.left,p.right].find(d=>d.n!==1&&d.n!==10);
+    const discriminator=S5_PAIR_DISCRIMINATORS.find(d=>d.n===other?.n);
+    const relation=stateOnly?"MUTUALLY_EXCLUSIVE_CONTRACT_STATES":cancelled?
+      "CANCELLATION_SHORT_CIRCUIT_RETAINS_BLOCK":"CERTIFICATION_RETAINS_BOTH_DIAGNOSTICS";
+    const effect=stateOnly?
+      "ACTIVE is a distinct valid state; the separate CERTIFIED and CANCELLED_BY_OWNER counterfactuals remain blocked, and the combined state is rejected by check_contract.":
+      cancelled?
+      "The "+discriminator.change+" counterfactual alone produces "+discriminator.code+
+      "; in CANCELLED_BY_OWNER, N10 deliberately terminates evaluation first, suppressing that later diagnostic but retaining a nonauthoritative BLOCKED_EXTERNAL result.":
+      "The "+discriminator.change+" counterfactual alone produces "+discriminator.code+
+      "; a structurally incomplete CERTIFIED receipt adds N01 while preserving that evidence diagnostic, and the result stays BLOCKED_EXTERNAL.";
+    return {id:p.id,pair_id:p.id,left_rule_id:a.id,right_rule_id:b.id,
+      head:snapshot.head,base:snapshot.base,source_links:[...new Set([...a.source_links,...b.source_links])],
+      source_blob:origin.source.blob,diagnostic_relation:relation,
+      interpretation:p.id+": "+p.left.interpretation+" "+p.right.interpretation+" "+effect,
+      counterexample:stateOnly?
+        p.id+": a contract declaring state CERTIFIED|CANCELLED_BY_OWNER must not be accepted as either valid lifecycle state.":
+        p.id+": apply "+discriminator.change+" and "+(cancelled?"an unverified cancellation claim":"an incomplete certification receipt")+
+        "; a defect would "+(cancelled?"return authority or evaluate beyond the cancellation boundary":"omit N01 or lose the evidence diagnostic")+".",
+      pair_rationale:p.id+": separate protected clauses ("+a.source_links.join(",")+
+        " and "+b.source_links.join(",")+") are exercised by the actual candidate evaluator. "+effect,
+      conflict_conditions:[effect],
+      partial_scope:"CONTROLLED_CONTRACT_STATE_INTERACTION_ONLY; normative adjudication and external enforcement remain unproven",
+      source_evidence:[{rule:a.id,links:a.source_links,blob:a.source_blob},{rule:b.id,links:b.source_links,blob:b.source_blob}]};
+  });
+}
+function s5StateMatrix(polarity,snapshot,origin){
+  assert.equal(origin.contract.state,"ACTIVE");
+  const baseline=s5PairBaseline(snapshot,origin),c=origin.contract;
+  const certified={...c,state:"CERTIFIED",certification_receipt:{
+    merged:true,merge_sha:snapshot.base,main_readback:false}};
+  const cancelled={...c,state:"CANCELLED_BY_OWNER",cancellation_receipt:{verified:true}};
+  const cases=[{id:"active",contract:c,evidence:baseline}];
+  if(polarity==="NEGATIVE"){
+    cases.push({id:"certified",contract:certified,evidence:baseline},
+      {id:"cancelled",contract:cancelled,evidence:baseline},
+      {id:"dual",contract:{...certified,cancellation_receipt:cancelled.cancellation_receipt,
+        state:"CERTIFIED|CANCELLED_BY_OWNER"},evidence:baseline});
+    for(const d of S5_PAIR_DISCRIMINATORS){
+      const evidence=d.apply(baseline);
+      cases.push({id:"active:"+d.n,contract:c,evidence},
+        {id:"certified:"+d.n,contract:certified,evidence},
+        {id:"cancelled:"+d.n,contract:cancelled,evidence});
+    }
+  }
+  const env={...process.env};
+  for(const key of ["GITHUB_TOKEN","CONTAOS_CANONICAL_READ_TOKEN","GH_TOKEN","GITHUB_PAT"])delete env[key];
+  const code=[
+    "import json,sys,importlib.util",
+    "s=importlib.util.spec_from_file_location('supervisor','scripts/auditoria/mission-supervisor.py')",
+    "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)",
+    "cases=json.load(sys.stdin); rows=[]",
+    "for c in cases:",
+    " try: rows.append({'id':c['id'],'result':m.evaluate(c['contract'],c['evidence'])})",
+    " except m.InvalidEvidence as e: rows.append({'id':c['id'],'rejected':str(e)})",
+    "print(json.dumps(rows))"
+  ].join("\n");
+  const result=spawnSync("python",["-B","-c",code],{env,input:JSON.stringify(cases),encoding:"utf8",timeout:120000,maxBuffer:32*1024*1024});
+  assert.equal(result.status,0,result.stderr||String(result.error||"state matrix evaluator failure"));
+  const rows=JSON.parse(result.stdout);
+  assert.equal(rows.length,cases.length);
+  assert.deepEqual(rows.map(x=>x.id),cases.map(x=>x.id));
+  for(const row of rows){
+    if(row.id==="dual"){assert.equal(row.rejected,"mission state");continue;}
+    assert.ok(row.result,row.rejected);
+    s3NoAuthority(row.result);
+    assert.equal(row.result.state,"BLOCKED_EXTERNAL");
+  }
+  console.log("CONTAOS_MATERIAL_STATE_MATRIX "+JSON.stringify({polarity,records:S5_STATE_PAIRS.length,actual_evaluator_calls:rows.length,python_processes:1}));
+  return new Map(rows.map(x=>[x.id,x]));
+}
+function s5StateExpected(p,polarity){
+  const ns=[p.left.n,p.right.n];
+  return polarity==="POSITIVE"?"ACTIVE_BASELINE_CLEARS_"+p.id:
+    ns.includes(1)&&ns.includes(10)?"MUTUALLY_EXCLUSIVE_STATES_REJECTED_"+p.id:
+    ns.includes(10)?"CANCELLATION_PRECEDENCE_BLOCKS_"+p.id:"CERTIFICATION_AND_EVIDENCE_BLOCK_"+p.id;
+}
+function s5ExecuteStatePair(p,polarity,matrix){
+  const ns=[p.left.n,p.right.n],other=ns.find(n=>n!==1&&n!==10);
+  const d=S5_PAIR_DISCRIMINATORS.find(x=>x.n===other);
+  const contains=(row,code,detail)=>row.result.issues.some(i=>i.code===code&&(!detail||i.detail.includes(detail)));
+  const baseline=matrix.get("active");
+  assert.equal(contains(baseline,"N01"),false);
+  assert.equal(contains(baseline,"N10"),false);
+  assert.ok(contains(baseline,"N16","activation_authorized=false"));
+  if(d)assert.equal(contains(baseline,d.code,d.detail),false,p.id);
+  if(polarity==="NEGATIVE"){
+    if(ns.includes(1)){
+      const cert=matrix.get("certified");
+      assert.ok(contains(cert,"N01","without both proofs"),p.id);
+      assert.ok(contains(cert,"N01","offline evidence"),p.id);
+    }
+    if(ns.includes(10))assert.deepEqual(matrix.get("cancelled").result.issues,
+      [{code:"N10",detail:"offline receipt cannot authenticate cancellation by owner"}],p.id);
+    if(!d){
+      assert.equal(matrix.get("dual").rejected,"mission state",p.id);
+    }else{
+      const single=matrix.get("active:"+d.n);
+      assert.ok(contains(single,d.code,d.detail),p.id);
+      assert.equal(contains(single,"N01"),false,p.id);
+      assert.equal(contains(single,"N10"),false,p.id);
+      if(ns.includes(10)){
+        const joint=matrix.get("cancelled:"+d.n);
+        assert.deepEqual(joint.result.issues,matrix.get("cancelled").result.issues,p.id);
+        assert.equal(contains(joint,d.code,d.detail),false,p.id);
+      }else{
+        const joint=matrix.get("certified:"+d.n);
+        assert.ok(contains(joint,"N01","without both proofs"),p.id);
+        assert.ok(contains(joint,"N01","offline evidence"),p.id);
+        assert.ok(contains(joint,d.code,d.detail),p.id);
+      }
+    }
+  }
+  return s5StateExpected(p,polarity);
+}
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  let contextPromise;
+  for(const [i,p] of S5_STATE_PAIRS.entries())test(s5StateTestName(p,polarity),async()=>{
+    contextPromise??=(async()=>{
+      const context=await s3BatchProducerContext(polarity);
+      return {...context,claims:s5StatePairClaims(context.snapshot,context.origin),
+        matrix:s5StateMatrix(polarity,context.snapshot,context.origin)};
+    })();
+    const {snapshot,origin,claims,matrix,...receipt}=await contextPromise;
+    const claim=claims[i];assert.equal(claim.id,p.id);
+    const observed=s5ExecuteStatePair(p,polarity,matrix),expected=s5StateExpected(p,polarity);
+    assert.equal(observed,expected);
+    assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+    console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+      schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),
+      polarity,...receipt,release_stage:"PRE_PROD",test_name:s5StateTestName(p,polarity),expected,observed
+    }));
+  });
+}
+
 // Single authenticator for the cumulative material catalog. The existing
 // provider is authoritative; indexed logs avoid a scan/download per claim.
 // Diagnostic records remain partial, not a full semantic ledger or verdict.
@@ -4942,11 +5098,12 @@ async function materialAuthenticateCumulative(){
     {marker:"CONTAOS_SEMANTIC_PILOT_AUTHENTICATED_V1",claims:[s3Claim(snapshot,origin)]},
     {marker:"CONTAOS_SEMANTIC_BATCH_AUTHENTICATED_V1",claims:S3_BATCH_2.map(d=>s3BatchClaim(d,snapshot,origin))},
     {marker:"CONTAOS_SEMANTIC_BATCH3_AUTHENTICATED_V1",claims:S5_BATCH_3.map(d=>s5Claim(d,snapshot,origin))},
-    {marker:"CONTAOS_SEMANTIC_BATCH4_AUTHENTICATED_V1",claims:s5PairClaims(snapshot,origin)}
+    {marker:"CONTAOS_SEMANTIC_BATCH4_AUTHENTICATED_V1",claims:s5PairClaims(snapshot,origin)},
+    {marker:"CONTAOS_SEMANTIC_BATCH5_AUTHENTICATED_V1",claims:s5StatePairClaims(snapshot,origin)}
   ];
   const claims=groups.flatMap(g=>g.claims);
   const byId=new Map(claims.map(c=>[c.id,c]));
-  assert.equal(claims.length,130);assert.equal(byId.size,claims.length);
+  assert.equal(claims.length,161);assert.equal(byId.size,claims.length);
   const receipts=new Map(claims.map(c=>[c.id,{}]));
   const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
   assert.equal(listing.total_count,listing.workflow_runs.length);
@@ -5007,7 +5164,8 @@ if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
 // RCA: the coexistence-only producer excludes N01 (CERTIFIED) and N10
 // (CANCELLED_BY_OWNER). Those states have different evaluator control flow.
 test("P0 MATERIAL TRIAGE: section 5 state-transition pair coverage is exhaustive",()=>{
-  const produced=new Set(S5_PAIRS_4.map(p=>p.id));
+  const produced=new Set([...S5_PAIRS_4,...S5_STATE_PAIRS].map(p=>p.id));
+  assert.equal(produced.size,136);
   const ids=S5_BATCH_3.map(s5Id);
   const missing=ids.flatMap((left,i)=>ids.slice(i+1).map(right=>left+"|"+right))
     .filter(id=>!produced.has(id));

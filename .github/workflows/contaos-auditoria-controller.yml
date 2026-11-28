@@ -107,8 +107,8 @@ jobs:
         run: |
           set -euo pipefail
           sleep 2
-          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL ((PLAN-S3-(01|03|04|05|06|07|08|10)|PLAN-S5-(0[2-9]|1[0-8])) NEGATIVE .+ diagnostic|PAIR PLAN-S5-[0-9]{2}[|]PLAN-S5-[0-9]{2} NEGATIVE diagnostic coexistence)$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-negative.tap"
-          grep -Fqx '# pass 130' "$RUNNER_TEMP/s3-01-negative.tap"
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL ((PLAN-S3-(01|03|04|05|06|07|08|10)|PLAN-S5-(0[2-9]|1[0-8])) NEGATIVE .+ diagnostic|PAIR PLAN-S5-[0-9]{2}[|]PLAN-S5-[0-9]{2} NEGATIVE (diagnostic coexistence|state precedence))$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-negative.tap"
+          grep -Fqx '# pass 161' "$RUNNER_TEMP/s3-01-negative.tap"
           grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-negative.tap"
           sleep 2
       - name: P0 MATERIAL PLAN-S3-01 authenticate completed PR runs
