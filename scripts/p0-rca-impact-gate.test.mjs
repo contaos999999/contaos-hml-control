@@ -3717,7 +3717,8 @@ function semanticLiveTransportFixture(){
     status:"completed",conclusion:"success"};
   const job={id:88,run_id:77,head_sha:head,name:"ContaOS Frontend Zero-Drift",
     status:"completed",conclusion:"success",
-    steps:[{name:"Material case",status:"completed",conclusion:"success"}]};
+    steps:[{name:"Material case",number:1,status:"completed",conclusion:"success",
+      started_at:"2026-11-28T12:00:12Z",completed_at:"2026-11-28T12:00:25Z"}]};
   const receipt={schema:"contaos.semantic-witness.v1",record_id:"PLAN-S3-01",
     claim_sha256:"d".repeat(64),polarity:"POSITIVE",head,base,
     release_stage:"PRE_PROD",run_id:77,run_attempt:1,job_id:88,
@@ -3725,8 +3726,8 @@ function semanticLiveTransportFixture(){
     test_name:"material source-bound fixture case",step_name:"Material case",
     expected:"AUTHORIZED_STATE",observed:"AUTHORIZED_STATE"};
   const fixture={pr,main,reviews,run,job,receipt,log:
-    "# CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify(receipt)+"\n"+
-    "ok 1 - "+receipt.test_name+"\n",blob};
+    "2026-11-28T12:00:16.2500000Z # CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify(receipt)+"\n"+
+    "2026-11-28T12:00:17.2500000Z ok 1 - "+receipt.test_name+"\n",blob};
   const witness={...receipt,run_url:"https://github.com/"+repo+"/actions/runs/77",
     log_sha256:createHash("sha256").update(fixture.log).digest("hex")};
   const context={base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",
@@ -3780,7 +3781,7 @@ test("P0 SEMANTIC LIVE exact claim, attempt, source and log provenance",async()=
 // Transport regression only: timestamps distinguish the declared step from
 // unrelated successful steps in the same authenticated job.
 test("P0 SEMANTIC LIVE refuses cross-step receipt and native PASS",async()=>{
-  for(const misplaced of ["receipt","native-pass"]){
+  for(const misplaced of ["receipt","native-pass","boundary","missing-timestamp","overlapping-step"]){
     const x=semanticLiveTransportFixture();
     const stamp=(seconds,line)=>"2026-11-28T12:00:"+seconds+".2500000Z "+line+"\n";
     x.fixture.job.steps=[
@@ -3792,7 +3793,11 @@ test("P0 SEMANTIC LIVE refuses cross-step receipt and native PASS",async()=>{
     const marker="# CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify(x.fixture.receipt);
     const pass="ok 1 - "+x.fixture.receipt.test_name;
     x.fixture.log=misplaced==="receipt"?stamp("05",marker)+stamp("16",pass):
-      stamp("05",pass)+stamp("16",marker);
+      misplaced==="native-pass"?stamp("05",pass)+stamp("16",marker):
+      misplaced==="boundary"?stamp("12",marker)+stamp("16",pass):
+      misplaced==="missing-timestamp"?marker+"\n"+stamp("16",pass):
+      stamp("16",marker)+stamp("17",pass);
+    if(misplaced==="overlapping-step")x.fixture.job.steps[0].completed_at="2026-11-28T12:00:18Z";
     const w={...x.witness,log_sha256:createHash("sha256").update(x.fixture.log).digest("hex")};
     const provider=await createSemanticGithubEvidenceProvider(x.options);
     assert.equal(await provider.authenticateWitness(w,x.head,w.record_id,"POSITIVE",x.context),false,

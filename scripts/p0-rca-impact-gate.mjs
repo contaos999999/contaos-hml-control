@@ -1090,10 +1090,10 @@ FULL_PROTOCOL_CASES.push(...[
 // even when all existing names and tests remain green.
 // Candidate protocol snapshot §5.10–5.12: append-only material evidence,
 // still NO-GO. Binding is reviewed in PR #690, not independently approved.
-const FULL_PROTOCOL_GIT_BLOB="adca4304d93303d17fc998facaff67c93886ab1e";
+const FULL_PROTOCOL_GIT_BLOB="5e316c07aab789fefb687cc12ca42149dc58f881";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
   python:"33462488ae65e51db73aef5d14c72cec7e6fa894",
-  rca:"0f4e047daa935102d89c6825afd3a93c85ee58bf",
+  rca:"d2663cc16ca554e910cb276599b479a585a8d8f1",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic
@@ -1145,6 +1145,7 @@ FULL_PROTOCOL_CASES.push(
   {id:"SEMANTIC-CORPUS-CONTENT",file:"rca",pattern:"P0 #863 corpus integrity: same cardinality"},
   {id:"SEMANTIC-LIVE-CLAIM",file:"rca",pattern:"P0 SEMANTIC GATE fixture only"},
   {id:"SEMANTIC-LIVE-ORIGIN",file:"rca",pattern:"P0 SEMANTIC LIVE exact claim"},
+  {id:"SEMANTIC-LIVE-STEP",file:"rca",pattern:"P0 SEMANTIC LIVE refuses cross-step receipt"},
   {id:"SEMANTIC-LIVE-READBACK",file:"rca",pattern:"P0 SEMANTIC LIVE late native veto"},
   {id:"SEMANTIC-LIVE-ASSISTED",file:"rca",pattern:"P0 SEMANTIC LIVE assisted native review"}
 );
@@ -2015,6 +2016,24 @@ const SEMANTIC_PRODUCERS=Object.freeze({
 const semanticHashValid=x=>typeof x==="string"&&/^[0-9a-f]{64}$/.test(x);
 const semanticPositiveId=x=>Number.isSafeInteger(x)&&x>0;
 const semanticReceiptKey=(id,polarity)=>JSON.stringify([id,polarity]);
+// GitHub step metadata is rounded to seconds. Do not attribute a log line
+// in a boundary second or an overlapping interval to a particular step.
+const semanticLogTime=value=>typeof value==="string"&&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value)?
+    Date.parse(value):NaN;
+function semanticStepContains(steps,step,stamp){
+  if(!Number.isFinite(stamp)||!semanticPositiveId(step?.number))return false;
+  const start=semanticLogTime(step.started_at),end=semanticLogTime(step.completed_at);
+  if(!Number.isFinite(start)||!Number.isFinite(end)||stamp<start+1000||stamp>=end)return false;
+  // Any other step whose timestamp range could include this line makes
+  // attribution ambiguous. Successful steps without timestamps fail closed.
+  return steps.every(other=>{
+    if(other===step)return true;
+    const a=semanticLogTime(other.started_at),b=semanticLogTime(other.completed_at);
+    if(!Number.isFinite(a)||!Number.isFinite(b))return other.conclusion==="skipped";
+    return stamp<a||stamp>=b+1000;
+  });
+}
 
 /** Real PRE_PROD provider. The default transport is authenticated GET only.
  * Injection points exist solely for tests. Metadata/receipt integrity does not
@@ -2066,8 +2085,14 @@ export async function createSemanticGithubEvidenceProvider({
     if(typeof raw!=="string"||!raw.length||Buffer.byteLength(raw)>64*1024*1024)
       throw Error("SEMANTIC_LIVE_LOG_UNAVAILABLE");
     const digest=createHash("sha256").update(raw).digest("hex");
-    const receipts=new Map(),passed=new Set(),python=[];
+    const receipts=new Map(),passed=new Map(),python=new Map();
+    const addTime=(map,key,stamp)=>{
+      if(!map.has(key))map.set(key,[]);
+      map.get(key).push(stamp);
+    };
     for(const original of raw.split(/\r?\n/)){
+      const prefix=/^(\d{4}-\d{2}-\d{2}T[^\s]+Z) /.exec(original);
+      const stamp=semanticLogTime(prefix?.[1]);
       const line=original.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"")
         .replace(/\x1b\[[0-9;]*m/g,"").trim();
       const normalized=line.startsWith("# ")?line.slice(2):line;
@@ -2075,13 +2100,13 @@ export async function createSemanticGithubEvidenceProvider({
         const row=JSON.parse(normalized.slice(SEMANTIC_WITNESS_MARKER.length));
         const key=semanticReceiptKey(row?.record_id,row?.polarity);
         if(receipts.has(key))throw Error("SEMANTIC_LIVE_DUPLICATE_RECEIPT");
-        receipts.set(key,row);
+        receipts.set(key,{row,stamp});
       }
       const tap=/^ok [1-9]\d* - (.+)$/.exec(line);
-      if(tap)passed.add(tap[1].replaceAll("\\#","#"));
-      if(/^test_[A-Za-z0-9_]+ \(.+\) \.\.\. ok$/.test(line))python.push(line.split(" (")[0]);
+      if(tap)addTime(passed,tap[1].replaceAll("\\#","#"),stamp);
+      if(/^test_[A-Za-z0-9_]+ \(.+\) \.\.\. ok$/.test(line))addTime(python,line.split(" (")[0],stamp);
     }
-    return {digest,receipts,passed,python:new Set(python)};
+    return {digest,receipts,passed,python};
   };
   const checkContext=context=>context?.base===base&&
     context.release_stage==="PRE_PROD"&&context.modality==="ASSISTED_PRE_PROD";
@@ -2122,15 +2147,19 @@ export async function createSemanticGithubEvidenceProvider({
         once(logs,w.job_id,()=>getLog(w.job_id)),
         once(blobs,w.source_path,()=>readBlob(w.source_path,head)),
       ]);
+      const attemptMatches=Array.isArray(aj?.jobs)?aj.jobs.filter(x=>x.id===w.job_id&&x.run_id===w.run_id&&x.head_sha===head&&
+        x.name===job.name&&x.status==="completed"&&x.conclusion==="success"):[];
       if(!Array.isArray(aj?.jobs)||aj.total_count!==aj.jobs.length||
-        aj.jobs.filter(x=>x.id===w.job_id&&x.run_id===w.run_id&&x.head_sha===head&&
-          x.name===job.name&&x.status==="completed"&&x.conclusion==="success").length!==1||
+        attemptMatches.length!==1||!isDeepStrictEqual(attemptMatches[0].steps,job.steps)||
         blob!==w.source_blob||log.digest!==w.log_sha256)
         return false;
       const receipt=log.receipts.get(semanticReceiptKey(id,kind));
       const expected=Object.fromEntries(SEMANTIC_WITNESS_FIELDS.map(k=>[k,w[k]]));
-      return !!receipt&&isDeepStrictEqual(receipt,expected)&&
-        (w.source_path.endsWith(".py")?log.python.has(w.test_name):log.passed.has(w.test_name));
+      const step=job.steps.find(x=>x.name===w.step_name&&x.status==="completed"&&x.conclusion==="success");
+      const passes=(w.source_path.endsWith(".py")?log.python:log.passed).get(w.test_name)||[];
+      return !!receipt&&isDeepStrictEqual(receipt.row,expected)&&
+        semanticStepContains(job.steps,step,receipt.stamp)&&
+        passes.some(stamp=>semanticStepContains(job.steps,step,stamp));
     }catch{return false;}
   };
   const authenticateAssisted=async(r,actualHead,context)=>{
