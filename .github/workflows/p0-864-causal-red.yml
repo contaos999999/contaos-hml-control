@@ -48,7 +48,8 @@ jobs:
           const r=JSON.parse(readFileSync("docs/frontend/rca/P0_RCA_ATIVO.json","utf8"));
           let failed=false;
           for(const e of r.itens[0].testes.green){
-            const pat="^"+e.caso.replace(/[^\\w -]/g,x=>"\\\\"+x)+"$";
+            const escaped = e.caso.replace(/[^\w -]/g, (x) => "\\" + x);
+            const pat = "^" + escaped + "$";
             const args=["vitest","run",e.arquivo,"-t",pat,"--reporter=json","--maxWorkers=2"];
             const env={...process.env};
             for(const k of Object.keys(env))if(/TOKEN|SECRET|PASSWORD|API_KEY|AUTH_KEY|PRIVATE_KEY/i.test(k))delete env[k];
