@@ -1093,7 +1093,7 @@ FULL_PROTOCOL_CASES.push(...[
 const FULL_PROTOCOL_GIT_BLOB="5e316c07aab789fefb687cc12ca42149dc58f881";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
   python:"33462488ae65e51db73aef5d14c72cec7e6fa894",
-  rca:"a048c83092b1b69c1aabdfb43390d1dc62f88a18",
+  rca:"8f672213352c34350f071dfa5edc437913a5389a",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic
@@ -1164,8 +1164,63 @@ const FULL_PROTOCOL_EXTERNAL=[
   "App dedicado: identidade privilegiada, autorizacao e revogacao",
   "PROD: autorizacao titular, ruleset e readback integrado",
 ];
+// #870: a protected bootstrap is an integrated obligation, not a missing
+// authorization. Never infer this from the count or a caller-supplied receipt.
+const P0690_BOOTSTRAP = Object.freeze({
+  merge:"2ec89f664e21a3a2fc9a59606231fb81beb9d272",
+  planMerge:"b07b7cd4d8f27fa1676100a6a41faa3b1881c8e1",
+  contract:"docs/frontend/governanca/MISSAO_ATIVA_4_1.json",
+  contractBlob:"a237e3ed2b71a1a9db523e681aa1a8cf55cdf2f6",
+  plan:"docs/frontend/planos/PLAN_P0_690_FULL_DIFF_POS_BOOTSTRAP_2026-11-28.md",
+  planBlob:"66ecda763346ac8534005a390156da5d09cf37f2",
+  manifestBlob:"83b9f9491339ad90888f82017543c8cd158f01ad",
+});
+function verifiedFiscalFullDiff(manifest,paths,context){
+  if(manifest?.full_diff!==true || !Array.isArray(manifest.files) ||
+    manifest.files.length!==14 || new Set(manifest.files).size!==14 ||
+    !Array.isArray(paths) || new Set(paths).size!==paths.length ||
+    paths.includes(IMMUTABLE_P0_690_MANIFEST))return false;
+  const historical=exactSet(paths,manifest.files);
+  // Preserve the historical structural/unit interface. Every operational
+  // caller supplies a Git-bound context; 13 paths can NEVER use this branch.
+  if(context===undefined)return historical;
+  try{
+    const {base,head}=context??{};
+    if(!validSha(base)||!validSha(head) || git("merge-base",base,head)!==base)return false;
+    const protectedManifest=readP0690ProtectedSources(base).manifest;
+    if(JSON.stringify(manifest)!==JSON.stringify(protectedManifest) ||
+       git("rev-parse",base+":"+IMMUTABLE_P0_690_MANIFEST)!==P0690_BOOTSTRAP.manifestBlob ||
+       git("rev-parse",head+":"+IMMUTABLE_P0_690_MANIFEST)!==P0690_BOOTSTRAP.manifestBlob)return false;
+    const actual=fullDiffPaths(base,head);
+    if(!exactSet(paths,actual))return false;
+    const raw=execFileSync("git",["diff","--raw","-z","--abbrev=40","--find-renames",base,head],
+      {encoding:"utf8",timeout:20000});
+    verifyRawFullDiffModes(raw,actual);
+    if(historical){
+      // Only a truly pre-bootstrap protected base may use the old 14/14
+      // route. A modified integrated contract cannot revive that route.
+      return base!==P0690_BOOTSTRAP.merge &&
+        git("merge-base",base,P0690_BOOTSTRAP.merge)===base;
+    }
+    const {contract,contractBlob,plan,planBlob,merge,planMerge}=P0690_BOOTSTRAP;
+    if(!manifest.files.includes(contract) ||
+      !exactSet(paths,manifest.files.filter(p=>p!==contract)) ||
+      git("merge-base",merge,base)!==merge ||
+      git("merge-base",planMerge,base)!==planMerge ||
+      git("rev-parse",base+":"+plan)!==planBlob ||
+      git("rev-parse",head+":"+plan)!==planBlob)return false;
+    const entry="100644 blob "+contractBlob+"\t"+contract;
+    if(git("ls-tree",merge,"--",contract)!==entry ||
+       git("ls-tree",base,"--",contract)!==entry ||
+       git("ls-tree",head,"--",contract)!==entry ||
+       JSON.parse(git("show",base+":"+contract)).activation_authorized!==false)return false;
+    // No rename/copy may be used to make an obligation disappear.
+    if(raw.split("\0").some(x=>/^:[0-9]{6} [0-9]{6} [0-9a-f]+ [0-9a-f]+ [RC]\d+$/.test(x)))return false;
+    return true;
+  }catch{return false;}
+}
 export function auditFullProtocolCoverage({protocol,tests,mission,workflow,
-    source,manifest,paths}={}){
+    source,manifest,paths,fullDiffContext}={}){
   const issues=[];
   const rows=[];
   for(const [suite,expectedBlob] of Object.entries(FULL_PROTOCOL_REVIEWED_SUITE_BLOBS)){
@@ -1253,11 +1308,7 @@ export function auditFullProtocolCoverage({protocol,tests,mission,workflow,
     ["PR_ORIGIN_AUTH",source?.includes("resolvePrContext")],
     ["ACTIVATION_DISABLED",mission?.activation_authorized===false &&
       manifest?.ativacao_autorizada===false],
-    ["MANDATED_FULL_DIFF",manifest?.full_diff===true &&
-      Array.isArray(paths)&&paths.length===14 &&
-      new Set(paths).size===14 &&
-      manifest.files?.length===14&&
-      paths.every(x=>manifest.files.includes(x))],
+    ["MANDATED_FULL_DIFF",verifiedFiscalFullDiff(manifest,paths,fullDiffContext)],
     ["CONTROLLER_READ_ONLY",workflow?.includes("pull-requests: read") &&
       workflow?.includes("actions: read") && !/pull-requests:\s*write/.test(workflow)],
     ["NO_SELF_CERTIFICATION",protocol?.includes("não substitui") &&
@@ -2712,12 +2763,10 @@ function fullProtocolAuditFromCheckout(){
   const tests=Object.fromEntries(Object.entries(PROTOCOL_FULL_AUDIT_FILES)
     .map(([key,path])=>[key,readFileSync(path,"utf8")]));
   // Read the signed-off manifesto from protected base, never from PR worktree.
-  const base=String(process.env.INPUT_PREAUDIT_BASE||"e007c4bad8f2c66c489c55e4752b71bb19c5ced0");
-  if(!validSha(base))throw Error("full protocol: invalid protected base");
+  const currentMain=git("rev-parse","refs/remotes/origin/main");
+  const base=String(process.env.INPUT_PREAUDIT_BASE||currentMain);
+  if(!validSha(base)||base!==currentMain)throw Error("full protocol: invalid or stale protected base");
   const { manifest, normative } = readP0690ProtectedSources(base);
-  const paths=execFileSync("git",["diff","--name-only",base,"HEAD"],
-    {encoding:"utf8",timeout:15000}).trim().split("\n").filter(Boolean);
-  const coverage=auditFullProtocolCoverage({protocol,tests,mission,workflow,source,manifest,paths});
   const checkoutSha=execFileSync("git",["rev-parse","HEAD"],
     {encoding:"utf8",timeout:15000}).trim();
   const event=String(process.env.GITHUB_EVENT_NAME||"");
@@ -2732,6 +2781,11 @@ function fullProtocolAuditFromCheckout(){
     event,ref:process.env.GITHUB_REF,githubSha:process.env.GITHUB_SHA,
     checkoutSha,declaredHead,mergeSecondParent,
   });
+  if(git("rev-parse",head+"^{tree}")!==git("rev-parse",checkoutSha+"^{tree}"))
+    throw Error("full protocol: candidate/checkout tree mismatch");
+  const paths=fullDiffPaths(base,head);
+  const coverage=auditFullProtocolCoverage({protocol,tests,mission,workflow,source,manifest,paths,
+    fullDiffContext:{base,head}});
   const suites=runFullProtocolSuites();
   return {...attestFullProtocolExecutions(coverage,suites,{head,base,checkoutSha}),
     normative_sources:normative};
@@ -2746,7 +2800,7 @@ export function parseAssistantPreaudit(body) {
   catch { return null; }
 }
 export function validateAssistantPrecertRelease({
-  pr, currentMain, manifest, paths, comments, reviews = [], checkRuns, artifact,
+  pr, currentMain, manifest, paths, fullDiffContext, comments, reviews = [], checkRuns, artifact,
   testCJob, testCRun, testCAttemptJobs, v2Job, receiptV2Job=v2Job,
   redProvenance=[], historicalV2Run=null,
   historicalV2AttemptJobs=null,historicalV2Attempt=null,
@@ -2765,9 +2819,10 @@ export function validateAssistantPrecertRelease({
       manifest.approved !== true || manifest.pr_number !== 690 ||
       manifest.full_diff !== true || manifest.ativacao_autorizada !== false ||
       !Array.isArray(manifest.files) || manifest.files.length !== 14 ||
-      !exactSet(paths, manifest.files) ||
-      paths?.includes("docs/frontend/planos/P0_GOV_PLAN_690.json"))
-    add("manifesto protegido e full_diff 14/14 não comprovados");
+      (fullDiffContext!==undefined && (fullDiffContext?.base!==expectedBase ||
+        fullDiffContext?.head!==expectedHead)) ||
+      !verifiedFiscalFullDiff(manifest,paths,fullDiffContext))
+    add("manifesto protegido e full_diff 14/14 ou bootstrap protegido exato não comprovados");
   if (!Array.isArray(checkRuns)) add("check runs ausentes");
   // The latest *native* review per reviewer on this exact HEAD is authoritative.
   // An independent CHANGES_REQUESTED is never overridden by our own PASS.
@@ -2954,9 +3009,8 @@ export async function verifyAssistantPrecertInGithub({
   list = (p) => fetchAllPrecert(p, token),
   zipDigest = (id) => downloadPrecertArtifactDigest(id,token),
   originVerify = null,
-  baseManifest = (base) => JSON.parse(execFileSync("git", [
-    "show", base + ":docs/frontend/planos/P0_GOV_PLAN_690.json",
-  ], {encoding: "utf8", timeout: 15000})),
+  baseManifest = (base) => readP0690ProtectedSources(base).manifest,
+  resolveFullDiffContext = (base,head) => ({base,head}),
 } = {}) {
   const manual = env.GITHUB_EVENT_NAME === "workflow_dispatch";
   if (!["pull_request", "pull_request_review", "workflow_dispatch"].includes(env.GITHUB_EVENT_NAME) ||
@@ -3067,6 +3121,7 @@ export async function verifyAssistantPrecertInGithub({
     [x.previous_filename, x.filename] : [x?.filename]);
   const result = validateAssistantPrecertRelease({
     pr, currentMain: main?.object?.sha, manifest, paths,
+    fullDiffContext:resolveFullDiffContext(base,head),
     comments, reviews, checkRuns: checks.check_runs, artifact, testCJob, testCRun,
     testCAttemptJobs, v2Job, receiptV2Job, redProvenance,
     historicalV2Run,historicalV2AttemptJobs,historicalV2Attempt,
