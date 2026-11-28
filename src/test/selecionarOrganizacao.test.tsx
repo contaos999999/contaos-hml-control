@@ -182,13 +182,19 @@ describe("SYS-04 Selecionar organização", () => {
     try {
       montar();
       await waitFor(() => expect(injected, "P0 #864 interleaving not exercised").toBe(1));
+      // Capture the accessible selection while the list is mounted. Continuing
+      // clears the query cache and navigates away; the list may disappear.
+      const selectedBeforeContinue = screen.getByRole("radio", { name: /Beta/ }).getAttribute("aria-checked");
       const clear = vi.spyOn(qc, "clear");
-      fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
-      await waitFor(() => expect(m.nav).toHaveBeenCalledWith({ to: "/" }));
-      expect(obterPreferenciaOrganizacao(U), "P0 #864 CAUSAL_SELECTION_OVERWRITTEN").toBe("o2");
-      expect(clear).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole("radio", { name: /Beta/ }).getAttribute("aria-checked")).toBe("true");
-      clear.mockRestore();
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+        await waitFor(() => expect(m.nav).toHaveBeenCalledWith({ to: "/" }));
+        expect(obterPreferenciaOrganizacao(U), "P0 #864 CAUSAL_SELECTION_OVERWRITTEN").toBe("o2");
+        expect(clear).toHaveBeenCalledTimes(1);
+        expect(selectedBeforeContinue).toBe("true");
+      } finally {
+        clear.mockRestore();
+      }
     } finally {
       probe.mockRestore();
     }
