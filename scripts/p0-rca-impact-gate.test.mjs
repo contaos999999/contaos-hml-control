@@ -3777,6 +3777,29 @@ test("P0 SEMANTIC LIVE exact claim, attempt, source and log provenance",async()=
   assert.notEqual(semanticClaimSha256({id:"a",interpretation:"first"}),
     semanticClaimSha256({id:"a",interpretation:"second"}));
 });
+// Transport regression only: timestamps distinguish the declared step from
+// unrelated successful steps in the same authenticated job.
+test("P0 SEMANTIC LIVE refuses cross-step receipt and native PASS",async()=>{
+  for(const misplaced of ["receipt","native-pass"]){
+    const x=semanticLiveTransportFixture();
+    const stamp=(seconds,line)=>"2026-11-28T12:00:"+seconds+".2500000Z "+line+"\n";
+    x.fixture.job.steps=[
+      {name:"Setup unrelated",number:1,status:"completed",conclusion:"success",
+        started_at:"2026-11-28T12:00:00Z",completed_at:"2026-11-28T12:00:10Z"},
+      {name:"Material case",number:2,status:"completed",conclusion:"success",
+        started_at:"2026-11-28T12:00:12Z",completed_at:"2026-11-28T12:00:25Z"},
+    ];
+    const marker="# CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify(x.fixture.receipt);
+    const pass="ok 1 - "+x.fixture.receipt.test_name;
+    x.fixture.log=misplaced==="receipt"?stamp("05",marker)+stamp("16",pass):
+      stamp("05",pass)+stamp("16",marker);
+    const w={...x.witness,log_sha256:createHash("sha256").update(x.fixture.log).digest("hex")};
+    const provider=await createSemanticGithubEvidenceProvider(x.options);
+    assert.equal(await provider.authenticateWitness(w,x.head,w.record_id,"POSITIVE",x.context),false,
+      "P0 SEMANTIC_CROSS_STEP_FALSE_PASS: "+misplaced);
+  }
+});
+
 test("P0 SEMANTIC LIVE late native veto and stale producer readback",async()=>{
   for(const change of [
     f=>{f.main.object.sha="f".repeat(40);},
