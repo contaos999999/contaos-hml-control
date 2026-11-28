@@ -4209,3 +4209,281 @@ async function s3AuthenticatePilot(){
 if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
   test("P0 MATERIAL PLAN-S3-01 authenticate both completed PR receipts",s3AuthenticatePilot);
 }
+
+
+// Cumulative material batch 2: individual diagnostic predicates, never
+// substitute a BUILD counterfactual for external enforcement or activation.
+const S3_BATCH_2=[
+ {n:3,topic:"mission lifecycle",interpretation:"A dependencia 690 autorizada pelo contrato ACTIVE pode ser diagnosticada; interrupcao, cancelamento unilateral e PR estranha nao concluem a missao.",
+  counterexample:"Uma sessao interrompida ou um recibo de cancelamento local nao equivale a determinacao autenticada do titular.",
+  actor:"titular do contrato protegido; controlador somente diagnostica",event:"PR filha autorizada e estado ACTIVE",positive:"AUTHORIZED_CHILD_ACTIVE_DIAGNOSTIC",negative:"INTERRUPTED_UNRELATED_AND_UNVERIFIED_CANCEL_BLOCKED",
+  clauses:["PLAN-S3-01","PLAN-S3-06"],interaction:"A autorizacao de dependencia nao implica certificacao nem cancelamento.",revoke:"Interrupcao ou cancelamento sem autoridade autenticada",external:"Cancelamento formal pelo titular e estado CERTIFIED exigem recibos externos."},
+ {n:4,topic:"mission lock",interpretation:"O avaliador distingue a PR filha e repositorio autorizados de uma missao estranha e rejeita conflito de lease declarado. A prova e do predicado diagnostico, nao da exclusao mutua real.",
+  counterexample:"Uma segunda execucao em conflito de lease ou PR fora do contrato nao pode obter elegibilidade, mesmo com identidade de repositorio correta.",
+  actor:"controlador limitado pelo contrato; enforcement real em gate separado",event:"identidade PR/repositorio e ausencia ou presenca de conflito de lease",positive:"AUTHORIZED_SCOPE_NO_CONFLICT_DIAGNOSTIC",negative:"FOREIGN_SCOPE_AND_LEASE_CONFLICT_BLOCKED",
+  clauses:["PLAN-S3-01","PLAN-S3-02"],interaction:"Comparacao de escopo e conflito declarado nao substituem lock atomico nem check obrigatorio.",revoke:"Mudanca de escopo ou conflito concorrente",external:"Lease real, objetivo e enforcement nativo permanecem sem prova material neste lote."},
+ {n:5,topic:"audit segregation",interpretation:"No avaliador diagnostico, identidades distintas sao condicao necessaria de revisao; a identidade do proprio autor nao pode substituir revisor elegivel.",
+  counterexample:"A atribuicao da identidade do autor ao campo de revisor deve produzir N06, ainda que a PR seja autorizada.",
+  actor:"revisor elegivel distinto do implementador",event:"identidades de autor e revisor no snapshot da PR",positive:"DISTINCT_IDENTITIES_NOT_AUTHORIZATION",negative:"SELF_REVIEW_N06_BLOCKED",
+  clauses:["PLAN-S3-06","PLAN-S3-09"],interaction:"Segregacao de identidade nao transforma auditoria assistida em independencia de autoria nem permite merge.",revoke:"Revisor coincide com autor ou falta prova de modalidade",external:"Reutilizacao do perfil auditor, isolamento operacional e parecer formal sao obrigacoes separadas."},
+ {n:6,topic:"two proof certification",interpretation:"A missao ACTIVE com BUILD local nao esta certificada. O avaliador recusa inclusive recibo offline estruturalmente completo quando a missao se declara CERTIFIED.",
+  counterexample:"JSON com merge, readback, checkpoint e revisao declarados verdadeiros nao constitui prova administrativa autenticada.",
+  actor:"titular e revisao elegivel, com integracao protegida",event:"avaliacao de ACTIVE ou recibo offline autodeclarado",positive:"ACTIVE_DIAGNOSTIC_NOT_CERTIFIED",negative:"SELF_DECLARED_CERTIFICATION_N01_BLOCKED",
+  clauses:["PLAN-S3-03","PLAN-S3-09"],interaction:"A prova tecnica e a prova administrativa sao cumulativas; recibos locais nao substituem readback.",revoke:"HEAD/base, revisao ou recibo deixam de corresponder ao snapshot",external:"Merge protegido, recibo oficial e readback pos-merge da 690 ainda nao ocorreram."},
+ {n:7,topic:"watchdog timing",interpretation:"No modelo diagnostico do watchdog, uma observacao recente nao gera alerta de estagnacao; CI com duas horas e PR sem progresso por 24 horas geram acoes especificas.",
+  counterexample:"Check ainda em progresso no limite de duas horas e observacao sem progresso no limite de 24 horas nao devem ser tratados como saudaveis.",
+  actor:"watchdog read-only; sem poder de merge",event:"observacoes controladas ancoradas nas PRs reais e relogio explicito",positive:"FRESH_OBSERVATION_NO_TIMING_ALERT",negative:"STALL_AND_NO_PROGRESS_ALERTS_AT_BOUNDARY",
+  clauses:["PLAN-S3-08","PLAN-S3-10"],interaction:"Alerta de watchdog indica investigacao, nao retry automatico nem certificacao.",revoke:"Atingir os limites temporais exige novo diagnostico",external:"Heartbeat, schedule e supervisor LIVE com pins vigentes nao sao provados por estes cenarios controlados."},
+ {n:8,topic:"causal retry",interpretation:"Com uma tentativa sem delta o predicado N08 de repeticao ainda nao incide; ao atingir duas tentativas sem delta causal a avaliacao deve bloquear.",
+  counterexample:"Repetir a mesma tentativa com contador dois sem causa corrigida deve produzir N08, mesmo sem mudanca de HEAD.",
+  actor:"controlador e implementador sob RCA",event:"contador inteiro de tentativas sem delta causal",positive:"ONE_ATTEMPT_NO_RETRY_THRESHOLD",negative:"TWO_ATTEMPTS_AND_MALFORMED_COUNT_BLOCKED",
+  clauses:["PLAN-S3-07","PLAN-S3-10"],interaction:"O alerta temporal e o contador causal sao controles distintos; nenhum equivale a conclusao.",revoke:"Segunda tentativa sem delta ou contador invalido",external:"A medicao de progresso causal em execucoes operacionais nao e substituida pelo teste do limiar."},
+ {n:10,topic:"transparent recovery",interpretation:"O watchdog diagnostico preserva a identidade da dependencia observada e identifica divergencia do pin protegido, sem afirmar elegibilidade nem certificacao.",
+  counterexample:"Uma lista que omite a dependencia autorizada nao permite diagnostico completo nem proxima acao inventada.",
+  actor:"controlador read-only com observacoes completas",event:"HEAD real da dependencia difere do pin do contrato; conjunto de PRs conhecido",positive:"REAL_PIN_DRIFT_WITH_ACTION_AND_IDENTITY",negative:"INCOMPLETE_OBSERVATION_REJECTED",
+  clauses:["PLAN-S3-01","PLAN-S3-07"],interaction:"A acao de revalidacao nao altera o pin; a transicao protegida precisa de ato proprio.",revoke:"Mudanca do HEAD/base ou ausencia de observacao obrigatoria",external:"Atualizacao protegida do checkpoint e dos pins, retomada LIVE e continuidade da sessao nao autorizadas."}
+];
+const s3BatchId=d=>"PLAN-S3-"+String(d.n).padStart(2,"0");
+function s3BatchClaim(d,snapshot,origin){
+  const id=s3BatchId(d),{head,base}=snapshot;
+  const protectedSources=readP0690ProtectedSources(base);
+  const inventory=inventoryProtectedSemanticLines(protectedSources.semanticSources);
+  const rule=buildSevenAxisSemanticBacklog(inventory).normative_rules.find(x=>x.rule_id===id);
+  assert.ok(rule&&rule.source_links.length===1);
+  const source=inventory.lines.find(x=>x.id===rule.source_links[0]);
+  assert.equal(source.path,S3_01_PLAN);assert.equal(source.line,22+d.n);
+  assert.equal(source.blob,origin.source.blob);
+  const ref=source.path+":"+source.line+"@"+source.blob;
+  return {id,rule_id:id,head,base,source_links:[source.id],source_blob:source.blob,
+    interpretation:d.interpretation,counterexample:d.counterexample,
+    axes:{
+      authority:{actor:d.actor,source:ref},antecedent:{event:d.event,source:ref},
+      outcomes:{positive:{decision:d.positive,source:ref},negative:{decision:d.negative,source:ref}},
+      interactions:{clauses:d.clauses,counterexample:d.interaction},
+      live:{source:"Contrato e identidade GitHub autenticados; predicado diagnostico executado com contrafactual controlado",url:"https://github.com/"+S3_01_REPO+"/pull/690",head},
+      revocation:{trigger:d.revoke,source:ref},boundary:{phase:"BUILD diagnostico PRE_PROD",external:d.external}
+    }};
+}
+function s3BatchEvidence(snapshot,origin){
+  const {head,base,author}=snapshot;
+  return {repo:S3_01_REPO,pr:690,head,base,live_base:base,live_head:head,target_branch:"main",
+    contract_source:"protected-main",contract_blob:origin.blob,plan_blob:origin.contract.immutable_plan.blob,
+    contract_integrity_verified:true,event:"pull_request",candidate_sha:head,author,reviewer:"Edivan5002",
+    release_stage:"PRE_PROD",attempts_without_delta:0,lock_conflict:false,runner_status:"completed"};
+}
+function s3WatchdogDiagnostic(contract,data,now){
+  const code=[
+    "import json,sys,importlib.util",
+    "s=importlib.util.spec_from_file_location('supervisor','scripts/auditoria/mission-supervisor.py')",
+    "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)",
+    "d=json.load(sys.stdin)",
+    "try:",
+    " print(json.dumps({'report':m.assess_watchdog(d['contract'],d['data'],d['now'])}))",
+    "except m.InvalidEvidence as e:",
+    " print(json.dumps({'rejected':str(e)}))"
+  ].join("\n");
+  const env={...process.env};for(const key of ["GITHUB_TOKEN","CONTAOS_CANONICAL_READ_TOKEN","GH_TOKEN","GITHUB_PAT"])delete env[key];
+  const result=spawnSync("python",["-B","-c",code],{env,input:JSON.stringify({contract,data,now}),encoding:"utf8",timeout:20000});
+  assert.equal(result.status,0,result.stderr);
+  return JSON.parse(result.stdout);
+}
+async function s3WatchdogObservations(snapshot,origin){
+  const pr679=await s3Api("/pulls/"+origin.contract.target.pr);
+  const pr690=await s3Api("/pulls/690");
+  assert.equal(pr690.head.sha,snapshot.head);assert.equal(pr690.base.sha,snapshot.base);
+  const data=[pr679,pr690].map(pr=>({repo:S3_01_REPO,number:pr.number,head_sha:pr.head.sha,
+    base_sha:pr.base.sha,live_main_sha:snapshot.base,post_merge_proven:false,
+    updated_at:pr.updated_at,state:pr.state,merged:pr.merged,merged_at:pr.merged_at,
+    merge_commit_sha:pr.merge_commit_sha,checks:[]}));
+  // Empty checks are an explicitly controlled omission, not a claim about
+  // the real check list. PR identity/merge metadata are fetched from GitHub.
+  return data;
+}
+function s3NoAuthority(r){
+  assert.equal(r.certified,false);assert.equal(r.eligible,false);
+  assert.equal(r.authoritative??r.authoritative_for_merge,false);
+}
+async function s3RunBatchPredicate(d,polarity,snapshot,origin){
+  const e=s3BatchEvidence(snapshot,origin),c=origin.contract;
+  const codes=r=>r.issues.map(i=>i.code),diagnose=(contract,ev)=>{
+    const r=s3Evaluate(contract,ev);s3NoAuthority(r);return r;
+  };
+  const has=(r,code)=>assert.ok(codes(r).includes(code),"expected "+code);
+  const absent=(r,code)=>assert.equal(codes(r).includes(code),false,"unexpected "+code);
+  const pos=polarity==="POSITIVE";
+  switch(d.n){
+    case 3:{
+      assert.equal(c.state,"ACTIVE");
+      if(pos){const r=diagnose(c,e);absent(r,"N02");absent(r,"N07");has(r,"N16");}
+      else{
+        has(diagnose(c,{...e,runner_status:"interrupted"}),"N07");
+        has(diagnose(c,{...e,pr:999999}),"N02");
+        const fake={...c,state:"CANCELLED_BY_OWNER",cancellation_receipt:{verified:true}};
+        const r=diagnose(fake,e);assert.equal(r.state,"BLOCKED_EXTERNAL");has(r,"N10");
+      }break;
+    }
+    case 4:{
+      if(pos){const r=diagnose(c,e);absent(r,"N02");absent(r,"N09");}
+      else{
+        has(diagnose(c,{...e,repo:"foreign/repo"}),"N02");
+        has(diagnose(c,{...e,pr:999999}),"N02");
+        has(diagnose(c,{...e,lock_conflict:true}),"N09");
+      }break;
+    }
+    case 5:{
+      if(pos){
+        assert.notEqual(e.author.toLowerCase(),e.reviewer.toLowerCase());
+        const r=diagnose(c,e);
+        assert.equal(r.issues.some(i=>i.detail==="implementer and reviewer same identity or absent"),false);
+        has(r,"N17");
+      }else{
+        const r=diagnose(c,{...e,reviewer:e.author});
+        assert.ok(r.issues.some(i=>i.code==="N06"&&i.detail==="implementer and reviewer same identity or absent"));
+      }break;
+    }
+    case 6:{
+      if(pos){assert.equal(c.state,"ACTIVE");const r=diagnose(c,e);has(r,"N17");has(r,"N16");}
+      else{
+        const fake={...c,state:"CERTIFIED",certification_receipt:{merged:true,merge_sha:snapshot.base,
+          main_readback:true,checkpoint_sha:snapshot.base,release_stage:"PRE_PROD",audit_modality:"ASSISTED_PRE_PROD",
+          audit_pass:true,review_approved:true}};
+        const r=diagnose(fake,e);assert.equal(r.state,"BLOCKED_EXTERNAL");
+        assert.ok(r.issues.some(i=>i.code==="N01"&&i.detail==="offline evidence is not a trusted certification receipt"));
+      }break;
+    }
+    case 7:{
+      const data=await s3WatchdogObservations(snapshot,origin);
+      const clock=new Date(),now=clock.toISOString();
+      for(const item of data){item.updated_at=now;item.checks=[];}
+      const child=data.find(x=>x.number===690);
+      if(!pos){
+        child.updated_at=new Date(clock.getTime()-86400000).toISOString();
+        child.checks=[{id:1,head_sha:child.head_sha,integration_id:15368,name:"controlled timing counterfactual",
+          status:"in_progress",conclusion:null,started_at:new Date(clock.getTime()-7200000).toISOString()}];
+      }
+      const x=s3WatchdogDiagnostic(c,data,now);assert.ok(x.report,x.rejected);
+      s3NoAuthority(x.report);
+      const actions=x.report.issues.filter(i=>i.pr===690).map(i=>i.action);
+      assert.equal(actions.includes("INVESTIGATE_CI_STALL"),!pos);
+      assert.equal(actions.includes("INVESTIGATE_NO_PROGRESS"),!pos);
+      break;
+    }
+    case 8:{
+      if(pos){absent(diagnose(c,{...e,attempts_without_delta:1}),"N08");}
+      else{
+        has(diagnose(c,{...e,attempts_without_delta:2}),"N08");
+        has(diagnose(c,{...e,attempts_without_delta:"2"}),"N08");
+      }break;
+    }
+    case 10:{
+      const data=await s3WatchdogObservations(snapshot,origin);
+      const now=new Date().toISOString();
+      if(pos){
+        assert.notEqual(snapshot.head,c.dependency_heads["690"]);
+        const x=s3WatchdogDiagnostic(c,data,now);assert.ok(x.report,x.rejected);s3NoAuthority(x.report);
+        assert.ok(x.report.issues.some(i=>i.pr===690&&i.code==="N05"&&i.action==="REVALIDATE_HEAD"&&
+          i.detail==="dependency HEAD differs from protected mission pin"));
+        assert.ok(x.report.observed_prs.some(i=>i.number===690&&i.head===snapshot.head));
+        assert.ok(typeof x.report.next_action==="string"&&x.report.next_action.length>0);
+      }else{
+        const x=s3WatchdogDiagnostic(c,data.filter(i=>i.number!==690),now);
+        assert.match(x.rejected,/N02: observations do not cover authorized PRs/);
+      }break;
+    }
+    default:throw Error("undefined material predicate");
+  }
+  return pos?d.positive:d.negative;
+}
+async function s3BatchProducerContext(polarity){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request");assert.equal(process.env.GITHUB_REPOSITORY,S3_01_REPO);
+  const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8"));
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  assert.equal(event.pull_request.number,690);assert.equal(event.pull_request.head.sha,head);assert.equal(event.pull_request.base.sha,base);
+  assert.equal(s3Git("rev-parse",head+"^{tree}"),s3Git("rev-parse","HEAD^{tree}"));
+  const origin=await s3ProtectedContract(base,head);
+  const run_id=Number(process.env.GITHUB_RUN_ID),run_attempt=Number(process.env.GITHUB_RUN_ATTEMPT);
+  assert.ok(Number.isSafeInteger(run_id)&&run_id>0&&Number.isSafeInteger(run_attempt)&&run_attempt>0);
+  const producer=S3_01_PRODUCERS[polarity];
+  const [run,jobs]=await Promise.all([s3Api("/actions/runs/"+run_id),
+    s3Api("/actions/runs/"+run_id+"/attempts/"+run_attempt+"/jobs?per_page=100")]);
+  assert.equal(run.id,run_id);assert.equal(run.run_attempt,run_attempt);assert.equal(run.event,"pull_request");
+  assert.equal(run.head_sha,head);assert.equal(run.path,producer.workflow);assert.equal(run.repository.full_name,S3_01_REPO);
+  assert.ok(run.pull_requests.some(x=>x.number===690&&x.head.sha===head&&x.base.sha===base));
+  assert.equal(jobs.total_count,jobs.jobs.length);
+  const matches=jobs.jobs.filter(x=>x.name===producer.job&&x.run_id===run_id&&x.head_sha===head&&x.status==="in_progress");
+  assert.equal(matches.length,1);
+  const source_path="scripts/p0-rca-impact-gate.test.mjs",source_blob=s3Git("rev-parse",head+":"+source_path);
+  assert.equal(s3Blob(readFileSync(source_path)),source_blob);
+  return {snapshot,origin,head,base,run_id,run_attempt,job_id:matches[0].id,source_path,source_blob,step_name:producer.step};
+}
+const s3BatchTestName=(d,polarity)=>"P0 MATERIAL "+s3BatchId(d)+" "+polarity+" "+d.topic+" diagnostic";
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  let contextPromise;
+  for(const d of S3_BATCH_2)test(s3BatchTestName(d,polarity),async()=>{
+    contextPromise??=s3BatchProducerContext(polarity);
+    const {snapshot,origin,...receipt}=await contextPromise;
+    const claim=s3BatchClaim(d,snapshot,origin);
+    const observed=await s3RunBatchPredicate(d,polarity,snapshot,origin);
+    const expected=polarity==="POSITIVE"?d.positive:d.negative;
+    assert.equal(observed,expected);
+    assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+    console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+      schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),
+      polarity,...receipt,release_stage:"PRE_PROD",test_name:s3BatchTestName(d,polarity),expected,observed
+    }));
+  });
+}
+async function s3AuthenticateBatch2(){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request_review");
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  const origin=await s3ProtectedContract(base,head);
+  const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
+  assert.equal(listing.total_count,listing.workflow_runs.length);
+  const provider=await createSemanticGithubEvidenceProvider({head,base});
+  const claims=S3_BATCH_2.map(d=>s3BatchClaim(d,snapshot,origin));
+  const receipts=new Map(claims.map(c=>[c.id,{}]));
+  for(const polarity of ["POSITIVE","NEGATIVE"]){
+    const producer=S3_01_PRODUCERS[polarity];
+    const candidates=listing.workflow_runs.filter(r=>r.event==="pull_request"&&r.head_sha===head&&r.status==="completed"&&
+      r.conclusion==="success"&&r.path===producer.workflow&&r.pull_requests.some(p=>p.number===690&&p.head.sha===head&&p.base.sha===base))
+      .sort((a,b)=>b.id-a.id);
+    for(const run of candidates){
+      const jobs=await s3Api("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs?per_page=100");
+      assert.equal(jobs.total_count,jobs.jobs.length);
+      for(const job of jobs.jobs.filter(j=>j.name===producer.job&&j.conclusion==="success"&&
+        j.steps.some(s=>s.name===producer.step&&s.conclusion==="success"))){
+        const raw=await s3Api("/actions/jobs/"+job.id+"/logs",true);
+        const markers=raw.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"")
+          .replace(/\x1b\[[0-9;]*m/g,"").trim().replace(/^# /,""))
+          .filter(x=>x.startsWith("CONTAOS_SEMANTIC_WITNESS_V1 "))
+          .map(x=>JSON.parse(x.slice("CONTAOS_SEMANTIC_WITNESS_V1 ".length)));
+        const log_sha256=createHash("sha256").update(raw).digest("hex");
+        for(const claim of claims){
+          if(receipts.get(claim.id)[polarity])continue;
+          const hits=markers.filter(x=>x.record_id===claim.id&&x.polarity===polarity);
+          if(hits.length!==1)continue;
+          const w={...hits[0],run_url:"https://github.com/"+S3_01_REPO+"/actions/runs/"+run.id,log_sha256};
+          if(await provider.authenticateWitness(w,head,claim.id,polarity,{base,release_stage:"PRE_PROD",
+            modality:"ASSISTED_PRE_PROD",claim_sha256:semanticClaimSha256(claim)}))
+            receipts.get(claim.id)[polarity]=w;
+        }
+      }
+    }
+  }
+  const records=claims.map(claim=>{
+    const {POSITIVE:witness,NEGATIVE:negative_witness}=receipts.get(claim.id);
+    assert.ok(witness&&negative_witness,"missing authenticated witness "+claim.id);
+    assert.notEqual(witness.run_id,negative_witness.run_id);
+    return {...claim,witness,negative_witness};
+  });
+  assert.equal(await provider.readback(),true);assert.deepEqual(await s3Snapshot(),snapshot);
+  for(const row of records)console.log("CONTAOS_SEMANTIC_BATCH_AUTHENTICATED_V1 "+JSON.stringify({
+    ...row,scope:"PARTIAL_BUILD_DIAGNOSTIC",semantic_completeness:"INCONCLUSIVE",release:"NO_GO"
+  }));
+  assert.equal(records.length,7);
+}
+if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
+  test("P0 MATERIAL PLAN-S3-BATCH-2 authenticate seven pairs",s3AuthenticateBatch2);
+}
