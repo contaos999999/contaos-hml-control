@@ -4157,3 +4157,55 @@ if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
   const polarity=process.env.CONTAOS_MATERIAL_S3_01;
   test("P0 MATERIAL PLAN-S3-01 "+polarity+" protected contract diagnostic",async()=>s3Produce(polarity));
 }
+
+
+// Authentication is intentionally a later read-only operation on completed
+// PR runs; never authenticate the producer's own in-progress run.
+async function s3AuthenticatePilot(){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request_review");
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  const origin=await s3ProtectedContract(base,head);
+  const claim=s3Claim(snapshot,origin),claim_sha256=semanticClaimSha256(claim);
+  const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
+  assert.equal(listing.total_count,listing.workflow_runs.length);
+  const provider=await createSemanticGithubEvidenceProvider({head,base});
+  const witnesses=[];
+  for(const polarity of ["POSITIVE","NEGATIVE"]){
+    const producer=S3_01_PRODUCERS[polarity];
+    const candidates=listing.workflow_runs.filter(r=>r.event==="pull_request"&&
+      r.head_sha===head&&r.status==="completed"&&r.conclusion==="success"&&r.path===producer.workflow&&
+      r.pull_requests.some(p=>p.number===690&&p.head.sha===head&&p.base.sha===base));
+    const receipts=[];
+    for(const run of candidates){
+      const jobs=await s3Api("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs?per_page=100");
+      assert.equal(jobs.total_count,jobs.jobs.length);
+      for(const job of jobs.jobs.filter(j=>j.name===producer.job&&j.conclusion==="success"&&
+        j.steps.some(s=>s.name===producer.step&&s.conclusion==="success"))){
+        const raw=await s3Api("/actions/jobs/"+job.id+"/logs",true);
+        const markers=raw.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"")
+          .replace(/\x1b\[[0-9;]*m/g,"").trim().replace(/^# /,""))
+          .filter(x=>x.startsWith("CONTAOS_SEMANTIC_WITNESS_V1 "))
+          .map(x=>JSON.parse(x.slice("CONTAOS_SEMANTIC_WITNESS_V1 ".length)))
+          .filter(x=>x.record_id===claim.id&&x.polarity===polarity);
+        if(markers.length!==1)continue;
+        const w={...markers[0],run_url:"https://github.com/"+S3_01_REPO+"/actions/runs/"+run.id,
+          log_sha256:createHash("sha256").update(raw).digest("hex")};
+        const ok=await provider.authenticateWitness(w,head,claim.id,polarity,
+          {base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256});
+        if(ok)receipts.push(w);
+      }
+    }
+    assert.ok(receipts.length>0,"no authenticated current "+polarity+" receipt");
+    witnesses.push(receipts.sort((a,b)=>b.run_id-a.run_id)[0]);
+  }
+  assert.notEqual(witnesses[0].run_id,witnesses[1].run_id);
+  assert.equal(await provider.readback(),true);
+  assert.deepEqual(await s3Snapshot(),snapshot);
+  console.log("CONTAOS_SEMANTIC_PILOT_AUTHENTICATED_V1 "+JSON.stringify({
+    ...claim,witness:witnesses[0],negative_witness:witnesses[1],
+    scope:"PARTIAL_BUILD_DIAGNOSTIC",semantic_completeness:"INCONCLUSIVE",release:"NO_GO"
+  }));
+}
+if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
+  test("P0 MATERIAL PLAN-S3-01 authenticate both completed PR receipts",s3AuthenticatePilot);
+}
