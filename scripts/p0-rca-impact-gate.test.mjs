@@ -5171,3 +5171,1024 @@ test("P0 MATERIAL TRIAGE: section 5 state-transition pair coverage is exhaustive
     .filter(id=>!produced.has(id));
   assert.deepEqual(missing,[],"missing state-specific pair producers: "+missing.join(","));
 });
+
+
+// Operational material queue: a scheduling index, NOT another semantic
+// certification path. Every work item carries its protected source references
+// and dependencies. A partial diagnostic never changes a rule's final status.
+function materialRuleFamily(id){
+  if(/^PLAN-S3-\d/.test(id))return "01-MISSION-LIFECYCLE";
+  if(/^PLAN-S31-/.test(id))return "02-NATIVE-ADMISSION-QUEUE";
+  if(/^PLAN-S4-/.test(id))return "03-SCOPE-AND-PLAN";
+  if(/^PLAN-S5-/.test(id))return "04-CAUSAL-NEGATIVES";
+  if(/^PLAN-S6-/.test(id))return "05-RECOVERY-BOUNDARIES";
+  if(/^PLAN-S7-/.test(id))return "06-ACTOR-HANDOFF";
+  if(/^PLAN-S8-/.test(id))return "07-VISUAL-AND-ECONOMY";
+  if(/^PLAN-S(9|10)-/.test(id))return "08-FRESHNESS-AND-REVIEW";
+  if(/^EMENDA-N17-/.test(id))return "09-REVOCATION-NATIVE";
+  if(/^EMENDA-\d/.test(id))return "10-QUEUE-AMENDMENT";
+  throw Error("Unmapped protected rule family "+id);
+}
+const materialStableHash=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+function materialBuildWorkCatalog(base,head){
+  const {inventory,worklist}=materialInventory(base);
+  const sentences=inventorySemanticSentenceCandidates(inventory);
+  assert.equal(sentences.partition_verified,true);
+  const ruleById=new Map(worklist.normative_rules.map(r=>[r.rule_id,r]));
+  const proposals=new Map(MATERIAL_RULE_PROPOSALS.map(x=>[x.id,x]));
+  assert.equal(proposals.size,137);assert.equal(ruleById.size,137);
+  assert.ok([...ruleById.keys()].every(id=>proposals.has(id)));
+  for(const field of ['interpretation','counterexample'])assert.equal(new Set(MATERIAL_RULE_PROPOSALS.map(p=>p[field].trim())).size,137);
+  const sourceById=new Map(inventory.lines.map(s=>[s.id,s]));
+  const related=new Map(inventory.lines.map(s=>[s.id,[]]));
+  for(const r of worklist.normative_rules){
+    assert.ok(r.source_links.length>0);
+    for(const id of r.source_links){
+      assert.ok(related.has(id));
+      related.get(id).push(r.rule_id);
+    }
+  }
+  const sourceAnchor=id=>{
+    const s=sourceById.get(id);assert.ok(s);
+    return {source_id:id,path:s.path,line:s.line,blob:s.blob,text_sha256:s.text_sha256};
+  };
+  const candidateTests=new Map([
+    ["PLAN-S3-01",["P0 MATERIAL PLAN-S3-01 POSITIVE protected contract diagnostic","P0 MATERIAL PLAN-S3-01 NEGATIVE protected contract diagnostic"]],
+    ...S3_BATCH_2.map(d=>[s3BatchId(d),[s3BatchTestName(d,"POSITIVE"),s3BatchTestName(d,"NEGATIVE")]]),
+    ...S5_BATCH_3.map(d=>[s5Id(d),[s5TestName(d,"POSITIVE"),s5TestName(d,"NEGATIVE")]]),
+    ...S5_PAIRS_4.map(p=>[p.id,[s5PairTestName(p,"POSITIVE"),s5PairTestName(p,"NEGATIVE")]]),
+    ...S5_STATE_PAIRS.map(p=>[p.id,[s5StateTestName(p,"POSITIVE"),s5StateTestName(p,"NEGATIVE")]])
+  ]);
+  assert.equal(candidateTests.size,161);
+  const items=[];
+  const add=(kind,id,family,sourceIds,dependencies,details)=>{
+    assert.ok(sourceIds.length);
+    const tests=candidateTests.get(id)||null;
+    items.push({kind,id,family,anchors:[...new Set(sourceIds)].map(sourceAnchor),
+      dependencies:[...new Set(dependencies)],...details,
+      candidate_test_names:tests,definition_status:tests?"PARTIAL_DIAGNOSTIC_DEFINED":"MATERIAL_DEFINITION_REQUIRED",
+      final_semantic_status:"UNADJUDICATED",positive_witness:null,negative_witness:null,
+      witness_slots_required:2});
+  };
+  for(const r of worklist.normative_rules){
+    const atom=r.source_atom;
+    const source=sourceById.get(r.source_links[0]);
+    const exact=atom?source.text.slice(atom.start,atom.end):source.text;
+    add("RULE",r.rule_id,materialRuleFamily(r.rule_id),r.source_links,[],
+      {exact_text:exact,atom:atom??null,axes_required:7,material_proposal:proposals.get(r.rule_id)});
+  }
+  for(const s of sentences.candidates){
+    const source=sourceById.get(s.source_id);assert.ok(source);
+    const deps=related.get(s.source_id);
+    const exact=source.text.slice(s.start,s.end);
+    assert.equal(createHash("sha256").update(exact).digest("hex"),s.text_sha256);
+    // Dependencies are scheduling hints (the related rules must be reviewed
+    // first); they do not imply that those rules entail the whole sentence.
+    add("SENTENCE",s.id,"11-SENTENCE-ADJUDICATION",[s.source_id],deps,
+      {start:s.start,end:s.end,exact_text:exact,text_sha256:s.text_sha256,classification:null});
+  }
+  for(const s of inventory.lines)
+    add("SOURCE",s.id,"12-REVERSE-SOURCE-COVERAGE",[s.id],
+      [...related.get(s.id),...sentences.candidates.filter(a=>a.source_id===s.id).map(a=>a.id)],
+      {exact_text:s.text,text_sha256:s.text_sha256,source_coverage_decision:null});
+  const rules=worklist.normative_rules;
+  for(let i=0;i<rules.length;i++)for(let j=i+1;j<rules.length;j++){
+    const left=rules[i],right=rules[j],id=left.rule_id+"|"+right.rule_id;
+    const families=[materialRuleFamily(left.rule_id),materialRuleFamily(right.rule_id)].sort();
+    add("PAIR",id,"13-PAIR/"+families.join("+"),[...left.source_links,...right.source_links],
+      [left.rule_id,right.rule_id],{left_rule_id:left.rule_id,right_rule_id:right.rule_id,decision:null,
+        required_adjudication:["INTERACTS","NONINTERACTING","CONFLICT"]});
+  }
+  const canonicalIds=new Set([...ruleById.keys(),...sentences.candidates.map(s=>s.id),
+    ...sourceById.keys(),...rules.flatMap((a,i)=>rules.slice(i+1).map(b=>a.rule_id+"|"+b.rule_id))]);
+  assert.equal(canonicalIds.size,9952);
+  const buckets=new Map();
+  for(const row of items){
+    if(!buckets.has(row.family))buckets.set(row.family,[]);
+    buckets.get(row.family).push(row);
+  }
+  const shards=[];
+  for(const [family,rows] of [...buckets].sort(([a],[b])=>a.localeCompare(b))){
+    for(let i=0;i<rows.length;i+=256){
+      const records=rows.slice(i,i+256);
+      shards.push({shard_id:"SHARD-"+String(shards.length+1).padStart(3,"0"),
+        family,records,sha256:materialStableHash(records)});
+    }
+  }
+  const catalog={schema:"contaos.material-execution-work-queue.v1",head,base,
+    source_blobs:inventory.source_blobs,
+    counts:{rules:137,sentences:381,sources:118,pairs:9316,records:9952,witness_slots:19904},
+    shard_limit:256,shards,
+    semantic_completeness:"INCONCLUSIVE",release:"NO_GO"};
+  materialValidateWorkCatalog(catalog,canonicalIds);
+  return {catalog,canonicalIds};
+}
+function materialValidateWorkCatalog(catalog,canonicalIds){
+  assert.ok(s3Sha(catalog.head)&&s3Sha(catalog.base));
+  assert.equal(catalog.semantic_completeness,"INCONCLUSIVE");assert.equal(catalog.release,"NO_GO");
+  assert.equal(catalog.shard_limit,256);
+  const seen=new Set(),kindCounts={RULE:0,SENTENCE:0,SOURCE:0,PAIR:0};
+  let candidates=0,witnessSlots=0;
+  for(const [i,shard] of catalog.shards.entries()){
+    assert.equal(shard.shard_id,"SHARD-"+String(i+1).padStart(3,"0"));
+    assert.ok(shard.records.length>0&&shard.records.length<=catalog.shard_limit);
+    assert.equal(shard.sha256,materialStableHash(shard.records));
+    for(const r of shard.records){
+      assert.equal(r.family,shard.family);
+      assert.ok(canonicalIds.has(r.id)&&!seen.has(r.id),"duplicate or unknown work item "+r.id);
+      seen.add(r.id);
+      assert.ok(Object.hasOwn(kindCounts,r.kind));kindCounts[r.kind]++;
+      assert.ok(r.anchors.length&&r.anchors.every(a=>s3Sha(a.blob)&&/^[a-f0-9]{64}$/.test(a.text_sha256)&&a.line>0));
+      assert.ok(r.dependencies.every(id=>canonicalIds.has(id)&&id!==r.id));
+      assert.equal(r.final_semantic_status,"UNADJUDICATED");
+      assert.equal(r.positive_witness,null);assert.equal(r.negative_witness,null);
+      assert.equal(r.witness_slots_required,2);witnessSlots+=r.witness_slots_required;
+      assert.equal(r.definition_status,r.candidate_test_names?"PARTIAL_DIAGNOSTIC_DEFINED":"MATERIAL_DEFINITION_REQUIRED");
+      if(r.candidate_test_names){assert.equal(r.candidate_test_names.length,2);candidates++;}
+      if(r.kind==="RULE"){
+        const p=r.material_proposal;
+        assert.equal(p.id,r.id);assert.equal(p.review_status,"PROPOSED_NOT_ADJUDICATED");
+        assert.ok(p.route.length&&p.route.every(x=>["GIT","BUILD","NATIVE","OWNER","REVIEW","MERGE","CONTEXT"].includes(x)));
+        assert.ok(p.interpretation.length>=35&&p.counterexample.length>=25);
+      }
+      if(r.kind==="PAIR"){assert.equal(r.id,r.left_rule_id+"|"+r.right_rule_id);assert.equal(r.decision,null);}
+    }
+  }
+  assert.equal(seen.size,canonicalIds.size);assert.equal(seen.size,9952);
+  assert.deepEqual(kindCounts,{RULE:137,SENTENCE:381,SOURCE:118,PAIR:9316});
+  assert.equal(witnessSlots,19904);assert.equal(candidates,161);
+  assert.deepEqual(catalog.counts,{rules:137,sentences:381,sources:118,pairs:9316,records:9952,witness_slots:19904});
+  return {kindCounts,candidates,pending_definitions:seen.size-candidates,records:seen.size,witnessSlots,shards:catalog.shards.length};
+}
+function materialExportWorkCatalog(catalog,directory){
+  const root=resolve(process.cwd()),target=resolve(directory);
+  assert.ok(target!==root&&!target.startsWith(root+"/"),"catalog export must be outside checkout");
+  mkdirSync(target,{recursive:true});
+  const files=[];
+  for(const shard of catalog.shards){
+    const name=shard.shard_id+".jsonl";
+    const bytes=shard.records.map(r=>JSON.stringify(r)).join("\n")+"\n";
+    writeFileSync(join(target,name),bytes,"utf8");
+    const readback=readFileSync(join(target,name));
+    assert.equal(readback.toString("utf8"),bytes);
+    files.push({name,family:shard.family,rows:shard.records.length,sha256:createHash("sha256").update(readback).digest("hex"),bytes:readback.length,
+      partial_diagnostic_definitions:shard.records.filter(r=>r.candidate_test_names).length});
+  }
+  const {shards,...metadata}=catalog;
+  const manifest={...metadata,files,manifest_kind:"WORK_QUEUE_NOT_EVIDENCE",authenticated_witnesses:0,
+    full_semantic_adjudications:0};
+  writeFileSync(join(target,"manifest.json"),JSON.stringify(manifest,null,2)+"\n","utf8");
+  assert.equal(files.reduce((n,f)=>n+f.rows,0),9952);
+  return manifest;
+}
+
+// Individually drafted rule-level material obligations; proposals are not receipts or adjudications.
+const MATERIAL_RULE_PROPOSALS=Object.freeze([
+  [
+    "PLAN-S3-01",
+    "GIT+BUILD",
+    "Selecionar contrato e critérios somente da base protegida autenticada, com identidade, escopo e dependências imutáveis.",
+    "Candidato muda objetivo ou aceite conservando JSON válido; origem candidata não satisfaz o contrato."
+  ],
+  [
+    "PLAN-S3-02",
+    "BUILD+NATIVE",
+    "Gate P0-ABS-001 exige negativos e enforcement nativo antes da retomada funcional; avaliador candidato nunca acessa autoridade de publicação.",
+    "CI local verde ou autoavaliação privilegiada é oferecido como prova do bloqueio real."
+  ],
+  [
+    "PLAN-S3-03",
+    "BUILD+OWNER",
+    "Distinguir ACTIVE, BLOCKED_EXTERNAL, CANCELLED_BY_OWNER e CERTIFIED; apenas dependências expressas são elegíveis para diagnóstico e titular autoriza cancelamento.",
+    "Interrupção de runner, PR não autorizada ou JSON autodeclarado encerra indevidamente missão."
+  ],
+  [
+    "PLAN-S3-04",
+    "BUILD+NATIVE",
+    "Vincular PR/repo/objetivo ao contrato; bloqueio requerido e lease atômico de execução impedem missão incompatível e escrita concorrente.",
+    "Dois runners gravam estado conflitante ou uma PR estranha passa por lock ausente."
+  ],
+  [
+    "PLAN-S3-05",
+    "BUILD+GIT+REVIEW",
+    "Auditor reutiliza perfil read-only; alteração do mecanismo segue PLAN/PR e identidade revisora distinta conforme etapa.",
+    "Auditor altera aplicativo ou aprova sozinho alteração do seu próprio avaliador."
+  ],
+  [
+    "PLAN-S3-06",
+    "BUILD+REVIEW+MERGE",
+    "Certificação exige prova técnica e prova administrativa cumulativas, na modalidade vigente da etapa, com integração e readback/checkpoint.",
+    "Relatório DONE ou review sem merge e checkpoint tenta emitir CERTIFIED."
+  ],
+  [
+    "PLAN-S3-07",
+    "BUILD+NATIVE+OWNER",
+    "Watchdog observa falta de progresso, deriva e falhas sem poder de merge; próxima ação depende de sessão autorizada e serviço persistente exige PLAN próprio.",
+    "Schedule ou heartbeat é tratado como garantia de sessão viva, retomada autônoma ou certificado."
+  ],
+  [
+    "PLAN-S3-08",
+    "BUILD+GIT",
+    "Duas tentativas sem delta causal exigem RCA ampliada; preservar evidência vigente do mesmo SHA sem contar commits ou tokens como progresso.",
+    "Repetir tentativa idêntica pela terceira vez, ou declarar avanço pela mera criação de commits."
+  ],
+  [
+    "PLAN-S3-09",
+    "REVIEW+NATIVE+OWNER",
+    "Parecer técnico não substitui autorização específica do titular nem configuração/negativo real do required check por autoridade elegível.",
+    "Review verde apresentada como prova de ruleset eficaz ou poder administrativo do auditor."
+  ],
+  [
+    "PLAN-S3-10",
+    "BUILD+GIT",
+    "BLOCKED_EXTERNAL exige impeditivo verificável, HEAD, checkpoint e próxima ação; não afirmar mecanismo de continuidade inexistente.",
+    "Relatório omite dependência autorizada ou inventa capacidade de manter sessão viva."
+  ],
+  [
+    "PLAN-S31-01",
+    "NATIVE+OWNER+GIT",
+    "Vincular Mission Lock no ruleset ao integration_id do App dedicado; instalar e comprovar permissões mínimas, fonte protegida e autorização própria.",
+    "Check homônimo de Actions ou App não instalado é aceito como publicador; candidato tem credencial."
+  ],
+  [
+    "PLAN-S31-02",
+    "NATIVE+OWNER",
+    "Exigir merge_queue ALLGREEN, grupo único, um build concorrente, MERGE, preservação dos checks e ausência de bypass.",
+    "Modo estrito sem fila aceita status antigo em HEAD cuja base avançada já é ancestral."
+  ],
+  [
+    "PLAN-S31-03",
+    "BUILD+NATIVE",
+    "Exigir commit status do App, com estados válidos e duas decisões separadas; Check Runs não são recibos do publicador.",
+    "Check Run neutral/skipped ou status de origem estranha habilita decisão."
+  ],
+  [
+    "PLAN-S31-04",
+    "BUILD+NATIVE",
+    "Admissão confirma SHA efetivo, pais do merge de teste se aplicável, base e HEAD atuais; decisão precede fila e não inclui PR nela.",
+    "Publicação em SHA ambíguo/obsoleto ou só depois do evento de grupo cria admissão inválida."
+  ],
+  [
+    "PLAN-S31-05",
+    "BUILD+NATIVE",
+    "Autorização de merge exige novo success no SHA efêmero do grupo ativo após reavaliação integral.",
+    "Copiar success de admissão para o grupo ou dar ao App permissão de merge."
+  ],
+  [
+    "PLAN-S31-06",
+    "BUILD+NATIVE",
+    "Autenticar evento e PR única, ref/SHA/base e contrato do grupo; reconsultar antes de publicar e consumir e invalidar deriva.",
+    "Grupo removido, substituído, multi-PR, base diferente ou publicação atrasada passa com evidência antiga."
+  ],
+  [
+    "PLAN-S31-07",
+    "BUILD+REVIEW+OWNER+NATIVE",
+    "Consultar review e autorização expressa vigente nos dois pontos, com HEAD, identidade e modalidade de auditoria aplicável; revogação exige veto nativo.",
+    "Checks verdes ou APPROVED com autorização revogada, dispensada ou HEAD diferente liberam o grupo."
+  ],
+  [
+    "PLAN-S31-08",
+    "BUILD+NATIVE",
+    "Ensaiar matriz PR/push/fila em ambiente isolado; checks reais no SHA de grupo; emenda prévia e sem conversão de evento nem credencial candidata.",
+    "Workflow salta check aplicável, trata merge_group como push ou acessa credencial com árvore candidata."
+  ],
+  [
+    "PLAN-S31-09",
+    "NATIVE+MERGE+OWNER",
+    "Integrar BUILD revisado sob proteção vigente, provar produtor isolado e ativação autorizada com API e negativos; certificado/checkpoint protegido antes da retomada.",
+    "Ativar regra sem prova de fila ou usar a PR #679 como ensaio e liberá-la prematuramente."
+  ],
+  [
+    "PLAN-S4-01",
+    "GIT+REVIEW+MERGE",
+    "PLAN documental integra primeiro sob rito aplicável; BUILD separado só com PLAN integrado na base.",
+    "PLAN altera executáveis, regras ou checkpoint ou BUILD antecede readback."
+  ],
+  [
+    "PLAN-S4-02",
+    "GIT+CONTEXT",
+    "A lista é candidata, condicionada à validação após integração; a autoridade efetiva é o manifesto protegido.",
+    "Tratar cabeçalho da lista como permissão operacional irrestrita."
+  ],
+  [
+    "PLAN-S4-03",
+    "GIT",
+    "Referência breve em AGENTS.md só quando autorizada, sem duplicar normas.",
+    "Copiar protocolo inteiro ou alterar AGENTS sem caminho autorizado pelo manifesto."
+  ],
+  [
+    "PLAN-S4-04",
+    "GIT",
+    "Protocolo de orquestração só pode ser alterado por rito e escopo protegido.",
+    "PR candidata reescreve norma de revisão ou segurança para se aprovar."
+  ],
+  [
+    "PLAN-S4-05",
+    "GIT",
+    "Nova norma fiscal exige caminho exato no manifesto e compatibilidade com protocolo vigente.",
+    "Norma do candidato altera critérios de certificação sem emenda protegida."
+  ],
+  [
+    "PLAN-S4-06",
+    "GIT+BUILD",
+    "Contrato ativo da missão inicial #679 deve vir da fonte protegida, não do BUILD avaliado.",
+    "JSON introduzido ou alterado unilateralmente pelo HEAD é aceito como contrato."
+  ],
+  [
+    "PLAN-S4-07",
+    "GIT+BUILD",
+    "Scripts PowerShell do auditor só mudam se testes comprovarem necessidade e manifesto autorizar.",
+    "Alteração de script não autorizada, sem RED causal ou fora da lista."
+  ],
+  [
+    "PLAN-S4-08",
+    "GIT+BUILD",
+    "Supervisor Python é módulo interno e seus testes, não outro agente nem ampliação do escopo.",
+    "Adicionar agente, executável ou dependência não autorizados."
+  ],
+  [
+    "PLAN-S4-09",
+    "GIT+BUILD+NATIVE",
+    "Workflows do controlador e watchdog são escopo fechado e observação read-only; check requerido tem prova própria.",
+    "Workflow usa token de escrita ou declara gate obrigatório apenas por existir."
+  ],
+  [
+    "PLAN-S4-10",
+    "GIT+MERGE",
+    "Checkpoint deve ser apensado ao registro oficial, preservando histórico e integração protegida.",
+    "Sobrescrever etapa ou marcar checkpoint concluído sem readback."
+  ],
+  [
+    "PLAN-S4-11",
+    "GIT+BUILD",
+    "Ledger NR-001 só recebe ocorrência causal real comprovada.",
+    "Registrar ocorrência inventada ou teste hipotético como recorrência real."
+  ],
+  [
+    "PLAN-S4-12",
+    "GIT+REVIEW",
+    "PLANO_ATIVO segue ADR-DEV-002 antes do BUILD e só muda com rito validado.",
+    "Atualizar plano ativo no candidato para autorizar retrospectivamente código."
+  ],
+  [
+    "PLAN-S4-13",
+    "GIT+BUILD+NATIVE",
+    "Emenda integrada deve mapear os consumidores e negativos de merge_group antes de adaptar gates; ativação só após prova de compatibilidade.",
+    "Adaptar um workflow e deixar consumidor de DIFF_BASE usar fallback silencioso."
+  ],
+  [
+    "PLAN-S4-14",
+    "GIT+BUILD",
+    "Proibir src/public, dependências, rotas, tipos, backend, Supabase, PROD, credenciais e alterações diretas na main neste escopo.",
+    "Um arquivo de produto ou script alheio entra por diff documental ou allowlist candidata."
+  ],
+  [
+    "PLAN-S5-01",
+    "BUILD+GIT",
+    "RED isolado antecede BUILD e comprova lacuna causal; não modifica produção.",
+    "Implementar primeiro ou usar falha sem relação com o predicado como RED."
+  ],
+  [
+    "PLAN-S5-02",
+    "BUILD+MERGE",
+    "DONE sem merge e checkpoint não conclui missão; ambas provas são obrigatórias.",
+    "Recibo offline incompleto promove ACTIVE para CERTIFIED."
+  ],
+  [
+    "PLAN-S5-03",
+    "BUILD+GIT",
+    "PR divergente falha, exceto dependência explicitamente protegida.",
+    "Mesmo repo e branch mascaram PR fora do contrato."
+  ],
+  [
+    "PLAN-S5-04",
+    "BUILD+GIT",
+    "Contrato adulterado na PR não pode determinar gate.",
+    "Origem candidata e blob divergente são tratados como protegidos."
+  ],
+  [
+    "PLAN-S5-05",
+    "BUILD+NATIVE",
+    "Checks do SHA atual, não vazios e concluídos success; skipped/neutral/simulação e status inválido não certificam nem tornam grupo elegível.",
+    "Sucesso antigo, zero seleção ou origem falsa passam com outros checks verdes."
+  ],
+  [
+    "PLAN-S5-06",
+    "BUILD+NATIVE",
+    "HEAD/base viva invalidam parecer e recibo; cobrir avanço fora do HEAD e avanço ancestral com status antigo visível.",
+    "Grupo novo aceita status do grupo anterior ou merge fora da fila."
+  ],
+  [
+    "PLAN-S5-07",
+    "BUILD+REVIEW",
+    "Auditor que altera o mecanismo não pode autocertificar; modalidade conforme emenda vigente da etapa.",
+    "Autoria coincidente, parecer ausente ou modalidade incompatível aprova o próprio mecanismo."
+  ],
+  [
+    "PLAN-S5-08",
+    "BUILD",
+    "Interrupção/cancelamento de runner preserva estado, não gera PASS.",
+    "Sessão interrompida é registrada como conclusão."
+  ],
+  [
+    "PLAN-S5-09",
+    "BUILD+GIT",
+    "Contador de duas tentativas sem delta exige RCA ampliada e veda retry idêntico.",
+    "Contador inválido ou repetição sem alteração causal passa."
+  ],
+  [
+    "PLAN-S5-10",
+    "BUILD+NATIVE",
+    "Lease real impede gravações concorrentes conflitantes; diagnóstico de conflito não substitui enforcement.",
+    "Dois runners adquirem lock e escrevem simultaneamente."
+  ],
+  [
+    "PLAN-S5-11",
+    "BUILD+OWNER",
+    "Cancelamento exige decisão expressa do titular e preserva histórico.",
+    "Recibo JSON autodeclarado ou término de sessão cancela missão."
+  ],
+  [
+    "PLAN-S5-12",
+    "BUILD+NATIVE",
+    "Falha de acesso/API ou payload malformado é NO-GO; não inferir PASS de ausência de dados.",
+    "403, erro HTTP, JSON inválido ou publisher nulo vira resultado verde."
+  ],
+  [
+    "PLAN-S5-13",
+    "BUILD+REVIEW",
+    "Review e evidências vinculam branch/commit exatos; troca invalida recibo afetado.",
+    "APPROVED de HEAD anterior é reutilizado."
+  ],
+  [
+    "PLAN-S5-14",
+    "BUILD+NATIVE",
+    "Exigir contexto e origem reais, PR única e alvo, status no grupo e integration_id autorizado.",
+    "Check homônimo, status só no HEAD ou outra PR com mesmo HEAD habilita merge."
+  ],
+  [
+    "PLAN-S5-15",
+    "BUILD+GIT",
+    "Exceção de governança não amplia autorização a PR incompatível.",
+    "Nova PR governança fora da lista recebe exceção automática."
+  ],
+  [
+    "PLAN-S5-16",
+    "BUILD+NATIVE+OWNER",
+    "Indisponibilidade do publicador bloqueia grupo; recuperação autorizada exige execução nova e proteção preservada.",
+    "Remover regra ou reutilizar sucesso antigo durante restauração."
+  ],
+  [
+    "PLAN-S5-17",
+    "BUILD+NATIVE",
+    "Status pré-fila no SHA efetivo é necessário, seguido de decisão separada no grupo.",
+    "Status alternativo ou ausência de segundo success permite fila/merge."
+  ],
+  [
+    "PLAN-S5-18",
+    "BUILD+REVIEW+OWNER+NATIVE",
+    "Review elegível e autorização verificável continuam vigentes desde admissão até grupo e antes do merge; novo ciclo exige nova avaliação.",
+    "Checks verdes com review/autorização ausente, revogada, antiga ou inelegível liberam tentativa."
+  ],
+  [
+    "PLAN-S6-01",
+    "GIT+BUILD",
+    "Impacto restrito a governança, preservando aplicativo, BRAND-01, HML/RLS, rotas, tipos e F1/F2; controles de identidade, origem e privilégio reduzem risco.",
+    "Mudança de produto ou escalonamento de privilégio disfarçada de governança."
+  ],
+  [
+    "PLAN-S6-02",
+    "NATIVE+OWNER",
+    "Registrar responsável, ruleset, revisão/hash confiável, rota protegida e autorização; ensaiar restauração fora da fila isolada.",
+    "Recuperação depende da PR bloqueada pelo publicador indisponível."
+  ],
+  [
+    "PLAN-S6-03",
+    "BUILD+NATIVE",
+    "Indisponibilidade deixa fila bloqueada, registra diagnóstico com identidade, erro e ação e invalida tentativa preservando evidência.",
+    "Reusar conclusão prévia ou perder diff/recibos ao retirar entrada."
+  ],
+  [
+    "PLAN-S6-04",
+    "NATIVE+OWNER",
+    "Reexecutar versão autorizada protegida pelo SHA/hash, mantendo regras e integration_id e lendo base viva.",
+    "Restaurar por código candidato, desativar ruleset ou alterar origem sem autorização."
+  ],
+  [
+    "PLAN-S6-05",
+    "NATIVE+OWNER",
+    "Contingência exige App previamente aprovado, mesmos escopo/contrato, ensaio isolado e alteração única de integration_id com readback de todas proteções.",
+    "Trocar para origem livre, remover check ou ampliar credencial sem autorização."
+  ],
+  [
+    "PLAN-S6-06",
+    "NATIVE+MERGE+OWNER",
+    "Reentrada exige novo grupo/status, autorização e recibos; correção por PR protegida após restabelecimento; recuperação não certifica missão.",
+    "Status anterior, rollback direto ou simples restauração libera #679."
+  ],
+  [
+    "PLAN-S7-01",
+    "BUILD+OWNER+REVIEW",
+    "Auditor diagnostica, orquestrador implementa, GitHub protege e titular autoriza/cancela; papéis não intercambiáveis.",
+    "Auditor implementa e autoriza a própria operação ou executor altera contrato."
+  ],
+  [
+    "PLAN-S7-02",
+    "GIT+BUILD+NATIVE+MERGE+REVIEW",
+    "Ordem PLAN integrado, BUILD, prova nativa, watchdog read-only, checkpoint protegido e certificado, só depois retomada #679.",
+    "Retomar missão antes de prova técnica e administrativa ou ativação comprovada."
+  ],
+  [
+    "PLAN-S7-03",
+    "GIT+CONTEXT",
+    "PLAN documental não prova instalação do auditor, Mission Lock, watchdog persistente ou #679 certificada.",
+    "Converter aprovação documental em recibo de instalação ou certificação."
+  ],
+  [
+    "PLAN-S8-01",
+    "GIT+CONTEXT",
+    "Parecer histórico citado é evidência de uma revisão específica em HEAD/base/run/hash passados, não review atual.",
+    "Usar SHA do parecer anterior como autorização do HEAD vigente."
+  ],
+  [
+    "PLAN-S8-02",
+    "BUILD+NATIVE",
+    "NR-009 exige ref viva, identidade e negativos de base avançada, origem homônima e reuso; mudança administrativa deve ser avaliada.",
+    "Tratar base gravada ou sucesso anterior como prova de contexto novo."
+  ],
+  [
+    "PLAN-S8-03",
+    "GIT+BUILD",
+    "Bloco obrigatório de §11.3 e justificativa visual/economia precisam de conferência com fonte canônica.",
+    "PLAN omite bloco ou declara N/A sem escopo comprovado."
+  ],
+  [
+    "PLAN-S8-04",
+    "BUILD+GIT",
+    "Watchdog read-only distinto de retomada local persistente; N07 preserva estado na interrupção.",
+    "Schedule de observação recebe poderes de escrita/retomada ou falso PASS."
+  ],
+  [
+    "PLAN-S8-05",
+    "GIT+BUILD+NATIVE",
+    "BRAND-01 rege qualquer mudança visual, com baseline, ativos/tokens, matriz 1440/1280/768/390 em dois temas e Teste C separado; N/A exige diff não visual.",
+    "Alterar UI com rótulo documental N/A ou pular largura, tema e estado aplicáveis."
+  ],
+  [
+    "PLAN-S8-06",
+    "BUILD+GIT+REVIEW",
+    "Consolidar alterações, checar turno/commit, reutilizar evidência válida; economia não dispensa TDD, revisão, segurança e gates.",
+    "Economizar créditos pulando teste, duplicando build sem delta ou dispensando aprovação."
+  ],
+  [
+    "PLAN-S8-07",
+    "BUILD+GIT",
+    "Classificações visuais, economia e Zero-Drift devem corresponder a evidências e escopo; sem prova não há PASS.",
+    "Rotular NÃO VERIFICADO como PASS ou omitir justificativa."
+  ],
+  [
+    "PLAN-S9-01",
+    "BUILD+NATIVE",
+    "NR-009 final exige PR única, grupo e base viva; N04/N05/N13 distinguem identidade, concorrência e reuso.",
+    "Ancestralidade/HEAD verde substitui a tentativa ativa de merge."
+  ],
+  [
+    "PLAN-S9-02",
+    "BUILD+NATIVE+OWNER",
+    "Recuperação do publicador deve operar fora da fila bloqueada, com proteção preservada e autorização de troca específica.",
+    "Rollback depende do mesmo check quebrado ou altera identidade sem recibo."
+  ],
+  [
+    "PLAN-S10-01",
+    "BUILD+NATIVE",
+    "Produtor de admissão obrigatório antes da fila, com seleção do SHA; decisão de grupo posterior é distinta.",
+    "Dependência circular esperando merge_group para publicar a admissão."
+  ],
+  [
+    "PLAN-S10-02",
+    "BUILD+NATIVE+REVIEW+OWNER",
+    "Revalidar revisão/autorização na admissão e grupo, com identidade, HEAD/base e vigência; perda invalida.",
+    "Checks verdes com revisão revogada são aceitos por regra nativa insuficiente."
+  ],
+  [
+    "EMENDA-01",
+    "GIT+OWNER",
+    "Emenda só autoriza adaptação expressa após merge, ativação condicionada a prova isolada e main.",
+    "Usar autorização documental #691 para habilitar App/fila sem novo recibo."
+  ],
+  [
+    "EMENDA-02",
+    "GIT+BUILD",
+    "Manifesto integrado e lido de origin/main autenticado antes de BUILD; testar allowlist, PR errada, extra e ausência.",
+    "Escrever código #690 antes do readback do manifesto."
+  ],
+  [
+    "EMENDA-03",
+    "BUILD+NATIVE+OWNER",
+    "Software com publicação desativada por padrão; ativação exige barreira nativa e origem exclusiva.",
+    "Status verde após revogação permite merge ou manifesto libera credencial."
+  ],
+  [
+    "EMENDA-04",
+    "GIT+BUILD",
+    "full_diff antes de filtro documental; manifesto protegido, API paginada, escopo fechado e activation false.",
+    "Documento extra ou approved do JSON candidato é aceito como autorização."
+  ],
+  [
+    "EMENDA-05",
+    "BUILD+NATIVE",
+    "merge_group distinto de PR/push; todos contextos requeridos e Teste C devem executar no grupo.",
+    "Fila sem inscrição de Zero-Drift/P0-NR ou Teste C chamado trava ou perde check."
+  ],
+  [
+    "EMENDA-06",
+    "BUILD+GIT",
+    "Consumidores de DIFF_BASE recebem base e SHA autenticados, PR única resolve manifesto; sem fallback HEAD^.",
+    "Variável sem proveniência ou fallback silencioso verifica outro diff."
+  ],
+  [
+    "EMENDA-07",
+    "NATIVE+OWNER",
+    "Evento de revogação e consumo de status podem se reordenar; polling não prova veto.",
+    "Review revogada após success sem bloqueio nativo antes de merge."
+  ],
+  [
+    "EMENDA-08",
+    "BUILD+NATIVE",
+    "Zero-Drift/P0-NR assinam evento checks_requested, nomes e permissões preservados; contexto inválido falha antes do consumidor.",
+    "Evento/grupo/base/ref falsos passam ou Teste C recebe base distinta."
+  ],
+  [
+    "EMENDA-09",
+    "BUILD+NATIVE",
+    "Resolver PR única e SHA/ref/base/pais via evento/API GraphQL e árvore real, com negativos de deriva e grupo removido.",
+    "Prefixo ou número da ref é tratado isoladamente como associação."
+  ],
+  [
+    "EMENDA-10",
+    "BUILD+GIT",
+    "Teste C usa base validada, rejeita ausência em fila e preserva critérios visuais; revalidar diff acumulado.",
+    "Fallback documental ou execução visual reduzida por evento de grupo."
+  ],
+  [
+    "EMENDA-11",
+    "BUILD+GIT",
+    "RCA resolve manifesto da PR única na base protegida; compara ambos lados de renomeação e todo diff antes de N/A, preservando PR documental legítima.",
+    "Manifesto de outra PR, caminho extra ou ausência de origem passa por retorno N/A."
+  ],
+  [
+    "EMENDA-12",
+    "BUILD+GIT+MERGE",
+    "Push #690 prova before/after, API merged/merge_commit_sha, associação e pais do merge; mensagem não é autoridade.",
+    "Commit squash, pais invertidos, intervalo ambíguo ou número na mensagem autoriza diff."
+  ],
+  [
+    "EMENDA-13",
+    "BUILD+GIT",
+    "Congelar primeiro pai pré-diff, ler manifesto protegido desse SHA e comparar API paginada e árvore; falhar antes de N/A.",
+    "Manifesto introduzido no HEAD integrado ou documento extra autorizado por filtro."
+  ],
+  [
+    "EMENDA-14",
+    "BUILD+GIT",
+    "Contrato cobre integração #690 e metadados/diff relacionados; falha de identidade não recebe dispensa, preservando PR documental comum.",
+    "Push relacionado sem associação recebe N/A ou PR documental comum é bloqueada indevidamente."
+  ],
+  [
+    "EMENDA-15",
+    "BUILD+GIT",
+    "RED positivo e negativos específicos para push/pull_request/merge_group precedem GREEN e preservam guards.",
+    "Apenas teste feliz ou falha não causal é apresentada como matriz completa."
+  ],
+  [
+    "EMENDA-16",
+    "BUILD+NATIVE",
+    "Matriz eventos e contextos requeridos no grupo; N04/N05/N13/N16/N17 com recibos e veto real.",
+    "Testes offline substituem execução real ou revogação após status verde."
+  ],
+  [
+    "EMENDA-17",
+    "GIT+NATIVE+OWNER",
+    "App dedicado sem merge; avaliador e contrato da ref protegida, credencial não acessa comandos do candidato; administração separada.",
+    "Workflow candidato recebe token publicador ou artefato candidato vira comando."
+  ],
+  [
+    "EMENDA-18",
+    "BUILD+OWNER+NATIVE",
+    "Autorização específica é distinta da review; vínculo repo/PR/HEAD/base/review/titular/revisor/geração; revogação invalida geração.",
+    "Segunda APPROVED substitui autorização revogada ou cache sem origem libera success."
+  ],
+  [
+    "EMENDA-19",
+    "NATIVE+OWNER",
+    "Revogação precisa invalidar entrada ativa antes do merge, mesmo status verde; recibos e timeline autenticados.",
+    "Só polling, webhook, retirada de uma review ou contagem de aprovações deixa janela aberta."
+  ],
+  [
+    "EMENDA-20",
+    "NATIVE+OWNER",
+    "Ativação continua false se veto nativo antes do merge não for demonstrado em qualquer instante.",
+    "Declarar atomicidade não demonstrada entre revogação externa e merge."
+  ],
+  [
+    "EMENDA-21",
+    "NATIVE+OWNER+REVIEW",
+    "N17(a–f) requer seis casos distintos e positivo com nova autorização/review/grupo; preservar checks e ausência de bypass.",
+    "Substituir uma revogação exclusiva por dismiss de review ou aceitar merge indevido."
+  ],
+  [
+    "EMENDA-22",
+    "NATIVE+OWNER+REVIEW",
+    "N17(c) exige autoria terceira e duas revisoras elegíveis distintas em fila isolada autorizada; sem topologia é bloqueio externo de ativação.",
+    "Usar #690/#691/#679 ou N17(b) como substituto, ou criar credenciais sem autorização."
+  ],
+  [
+    "EMENDA-23",
+    "NATIVE+OWNER+REVIEW",
+    "Separar N17(a) perda de review de N17(b/c) autorização exclusiva, manter APPROVED e provar bloqueio nativo; equipe restrita e novo push invalida.",
+    "Invalidar review para simular b/c, aceitar aprovação fora da equipe ou consultar review sem veto."
+  ],
+  [
+    "EMENDA-24",
+    "NATIVE+OWNER",
+    "Preservar checks, exigência PR, regra, bypass vazio e snapshots; exigir alternativa nativa ou manter bloqueio.",
+    "Remover proteção para obter aprovação ou tratar consulta do App como enforcement."
+  ],
+  [
+    "EMENDA-25",
+    "GIT+BUILD+NATIVE+MERGE",
+    "PLAN/manifesto antes do diff, RED/GREEN, prova isolada, recuperação protegida, certificado com readback e testes.",
+    "Ativação prematura, reuso de status em novo grupo ou alteração #679."
+  ],
+  [
+    "EMENDA-26",
+    "GIT+BUILD",
+    "BRAND-01, componentes/tokens/estados, matriz de larguras/temas e Teste C sem alterações; N/A justificado.",
+    "Redesign ou alteração de UI mascarada de governança, sem prova visual."
+  ],
+  [
+    "EMENDA-27",
+    "GIT+BUILD+REVIEW",
+    "Economia Lovable por consolidação e evidência válida, sem pular revisão, TDD ou testes.",
+    "Duplicar builds sem delta ou dispensar controles para economizar."
+  ],
+  [
+    "EMENDA-28",
+    "BUILD+GIT",
+    "Classificar identidade visual/economia/Zero-Drift conforme evidências; não declarar PASS sem prova.",
+    "Assumir PASS apenas por descrição do autor."
+  ],
+  [
+    "EMENDA-29",
+    "GIT+BUILD",
+    "N/A da emenda vale só governança; Teste C integral para diff de produto; usar GitHub/CLI.",
+    "Aplicar N/A à mudança real de produto ou omitir execução aplicável."
+  ],
+  [
+    "PLAN-S31-ATOM-A01",
+    "NATIVE+OWNER",
+    "Vincular contexto Mission Lock no ruleset 26495643 ao integration_id do App dedicado.",
+    "Check de mesmo nome sem integration_id autorizado satisfaz a regra."
+  ],
+  [
+    "PLAN-S31-ATOM-A02",
+    "NATIVE+OWNER",
+    "Comprovar instalação, ID e permissões mínimas de publicação antes da ativação.",
+    "App não instalado ou com privilégio de merge é considerado pronto."
+  ],
+  [
+    "PLAN-S31-ATOM-A03",
+    "GIT+NATIVE",
+    "Somente avaliador confiável da ref protegida acessa publicador.",
+    "Avaliador candidato recebe acesso ao App."
+  ],
+  [
+    "PLAN-S31-ATOM-A04",
+    "GIT+NATIVE",
+    "Código avaliado não recebe nem executa com credencial publicadora.",
+    "Token disponível em subprocesso do candidato."
+  ],
+  [
+    "PLAN-S31-ATOM-A05",
+    "NATIVE+OWNER",
+    "Sem integração autorizada verificável, ativação BLOCKED_EXTERNAL e certificado pendente.",
+    "Aprovação documental produz ativação sem prova de App."
+  ],
+  [
+    "PLAN-S31-ATOM-A06",
+    "NATIVE+OWNER",
+    "ALLGREEN, grupo de um elemento, um build concorrente, método MERGE.",
+    "Fila aceita múltiplos elementos ou método distinto do contrato."
+  ],
+  [
+    "PLAN-S31-ATOM-A07",
+    "NATIVE+OWNER",
+    "Preservar três checks, PR, ruleset ativo, proteção de deleção/force push e bypass vazio.",
+    "Trocar integração removendo um check ou adicionando bypass."
+  ],
+  [
+    "PLAN-S31-ATOM-A08",
+    "BUILD+NATIVE",
+    "Modo estrito e status do HEAD não provam frescor quando a base nova é ancestral.",
+    "Sucesso antigo permanece elegível apesar da nova base."
+  ],
+  [
+    "PLAN-S31-ATOM-A09",
+    "BUILD+NATIVE",
+    "App publica apenas pela API commit statuses neste contexto.",
+    "Check Run emitido como recibo do App."
+  ],
+  [
+    "PLAN-S31-ATOM-A10",
+    "BUILD+NATIVE",
+    "Check Run neutral/skipped ou qualquer Check Run não substitui status.",
+    "Conclusão neutral de check homônimo habilita missão."
+  ],
+  [
+    "PLAN-S31-ATOM-A11",
+    "BUILD+NATIVE",
+    "Duas decisões independentes e cumulativas, admissão e grupo.",
+    "Um único success reutilizado em ambas etapas."
+  ],
+  [
+    "PLAN-S31-ATOM-A12",
+    "BUILD+NATIVE",
+    "Confirmar identidade PR, repo/base/HEAD e SHA efetivo de admissão.",
+    "Selecionar HEAD por convenção, sem comprovar SHA avaliado."
+  ],
+  [
+    "PLAN-S31-ATOM-A13",
+    "BUILD+NATIVE",
+    "No merge de teste, validar pais base e HEAD atuais e publicar no SHA correspondente.",
+    "Commit de teste com pais antigos recebe success."
+  ],
+  [
+    "PLAN-S31-ATOM-A14",
+    "BUILD+NATIVE",
+    "Ambiguidade, SHA obsoleto ou divergência deixam status sem sucesso.",
+    "Escolher arbitrariamente um SHA em contexto ambíguo."
+  ],
+  [
+    "PLAN-S31-ATOM-A15",
+    "BUILD+NATIVE",
+    "PR elegível recebe status antes de evento de fila.",
+    "Esperar evento de grupo para publicar pré-fila."
+  ],
+  [
+    "PLAN-S31-ATOM-A16",
+    "BUILD+NATIVE",
+    "Novo success do grupo ativo somente após reavaliar PR/gates/revisões/base.",
+    "Grupo recebe success sem verificar revisão e base viva."
+  ],
+  [
+    "PLAN-S31-ATOM-A17",
+    "BUILD+NATIVE",
+    "Admissão não é copiada para decisão de grupo.",
+    "Transferir status pré-fila para novo SHA de grupo."
+  ],
+  [
+    "PLAN-S31-ATOM-A18",
+    "BUILD+NATIVE",
+    "Vincular repo, PR única, alvo, HEAD, ref/SHA/base de grupo, main, blob, identidade e execução.",
+    "Mesmo HEAD de outra PR ou grupo multi-PR satisfaz vínculo parcial."
+  ],
+  [
+    "PLAN-S31-ATOM-A19",
+    "BUILD+NATIVE",
+    "Reconsultar grupo/HEAD/base viva imediatamente antes de publicar e consumir.",
+    "Usar snapshot coletado antes de alteração de grupo."
+  ],
+  [
+    "PLAN-S31-ATOM-A20",
+    "BUILD+NATIVE",
+    "Divergência, remoção, substituição, ausência de prova, falha ou base diferente invalidam resultado.",
+    "Grupo removido mantém status autorizador em novo grupo."
+  ],
+  [
+    "PLAN-S31-ATOM-A21",
+    "BUILD+REVIEW+OWNER+NATIVE",
+    "Nos dois pontos, review autenticada APPROVED vigente, HEAD exato, revisor elegível distinto, modalidade aplicável e autorização expressa.",
+    "APPROVED antiga, autorrrevisão ou autorização ausente recebe success."
+  ],
+  [
+    "PLAN-S31-ATOM-A22",
+    "BUILD+OWNER+NATIVE",
+    "Sem autorização verificável ou review vigente, status sem sucesso mesmo com checks verdes.",
+    "CI verde mascara revogação ou review ausente."
+  ],
+  [
+    "PLAN-S31-ATOM-A23",
+    "NATIVE",
+    "Antes da ativação main, provar todos checks reais no SHA do grupo merge_group.",
+    "Matriz offline ou PR/push substitui check real da fila."
+  ],
+  [
+    "PLAN-S31-ATOM-A24",
+    "NATIVE+MERGE",
+    "Nova execução verdadeira em grupo elegível e eficácia da fila antes de certificado.",
+    "Apenas admissão ou ensaio de contexto é tratado como certificado."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R01",
+    "NATIVE+OWNER",
+    "Antes da ativação, registrar responsável, ruleset, SHA/hash do publicador, reexecução protegida e autorização.",
+    "Recuperação sem snapshot nem autoridade identificada."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R02",
+    "NATIVE+OWNER",
+    "Ensaiar indisponibilidade/restauração fora do merge em fila isolada, independente de PR bloqueada.",
+    "Restauração exige merge que o próprio App indisponível bloquearia."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R03",
+    "BUILD+NATIVE",
+    "Outage bloqueia fila e registra BLOCKED_EXTERNAL com grupo/PR/HEAD/ref/erro/responsável/ação.",
+    "Diagnóstico omite grupo ou promove conclusão antiga."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R04",
+    "NATIVE+OWNER",
+    "Invalidar/retirar tentativa afetada preservando diff e evidências.",
+    "Retirada apaga evidências ou deixa grupo elegível."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R05",
+    "NATIVE+OWNER",
+    "Pessoa autorizada reexecuta versão confiável pelo SHA/hash em ambiente protegido.",
+    "Executar versão candidata ou sem autorização."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R06",
+    "NATIVE+OWNER",
+    "Contingência única é App aprovado, com autorização administrativa, mesmo contrato/escopo/prova.",
+    "Substituir publicador por integração livre ou credencial não aprovada."
+  ],
+  [
+    "PLAN-S6-RECOVERY-R07",
+    "NATIVE+OWNER",
+    "Recolocar PR elegível na fila e exigir novo status no SHA do novo grupo.",
+    "Reutilizar success da tentativa afetada."
+  ],
+  [
+    "EMENDA-N17-A",
+    "NATIVE+REVIEW",
+    "N17(a): retirar única aprovação elegível após status verde, provar que tentativa não mesclou.",
+    "Aprovação retirada mas grupo mantém elegibilidade por status antigo."
+  ],
+  [
+    "EMENDA-N17-B",
+    "NATIVE+OWNER+REVIEW",
+    "N17(b): revogar exclusivamente autorização específica mantendo review APPROVED; provar invalidação nativa antes de merge.",
+    "Retirar review em vez de revogar autorização, ou só esperar polling."
+  ],
+  [
+    "EMENDA-N17-C",
+    "NATIVE+OWNER+REVIEW",
+    "N17(c): revogar autorização de uma review mantendo outra aprovação suficiente, autoria terceira e duas revisoras distintas; prova isolada autorizada.",
+    "Duas contas com autorrrevisão, N17(b) substituto ou revogação que também remove review."
+  ],
+  [
+    "EMENDA-N17-D",
+    "NATIVE+OWNER",
+    "N17(d): revogar após success do grupo e antes do merge, com atraso/reordenação; provar veto anterior ao merge.",
+    "Webhook chega depois de merge ou grupo segue elegível enquanto revogação é solicitada."
+  ],
+  [
+    "EMENDA-N17-E",
+    "NATIVE+OWNER",
+    "N17(e): tentar reusar recibo/status antigo, outra PR ou mesmo HEAD com base nova; nenhum habilita tentativa.",
+    "Cache de autorização ou status antigo é aceito em identidade diferente."
+  ],
+  [
+    "EMENDA-N17-F",
+    "NATIVE+OWNER",
+    "N17(f): restauração exige autorização nova válida; recibo revogado não recupera elegibilidade.",
+    "Reativar com geração antiga ou segunda review sem nova autorização."
+  ]
+].map(([id,route,interpretation,counterexample])=>Object.freeze({id,route:route.split('+'),interpretation,counterexample,review_status:'PROPOSED_NOT_ADJUDICATED'})));
+
+test("P0 MATERIAL BULK CATALOG partitions exact 9952 protected work items with no synthetic receipts",()=>{
+  const base=process.env.CONTAOS_MATERIAL_CATALOG_BASE||protectedSourceBase();
+  const head=process.env.CONTAOS_MATERIAL_CATALOG_HEAD||s3Git("rev-parse","HEAD");
+  const {catalog,canonicalIds}=materialBuildWorkCatalog(base,head);
+  const stats=materialValidateWorkCatalog(catalog,canonicalIds);
+  // Mutation tests are on the scheduler structure only, not a semantic proof.
+  const mutate=(change)=>{
+    const bad=structuredClone(catalog);change(bad);
+    assert.throws(()=>materialValidateWorkCatalog(bad,canonicalIds));
+  };
+  mutate(b=>{b.shards.pop();});
+  mutate(b=>{const s=b.shards[0];s.records[0].positive_witness={fabricated:true};s.sha256=materialStableHash(s.records);});
+  mutate(b=>{const s=b.shards[0];s.records.push(s.records[0]);s.sha256=materialStableHash(s.records);});
+  mutate(b=>{b.semantic_completeness="PASS";});
+  if(process.env.CONTAOS_MATERIAL_CATALOG_DIRECTORY){
+    assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request");
+    const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8"));
+    assert.equal(event.pull_request.number,690);assert.equal(event.pull_request.head.sha,head);assert.equal(event.pull_request.base.sha,base);
+    assert.equal(s3Git("rev-parse","HEAD^{tree}"),s3Git("rev-parse",head+"^{tree}"));
+    materialExportWorkCatalog(catalog,process.env.CONTAOS_MATERIAL_CATALOG_DIRECTORY);
+  }
+  console.log("CONTAOS_MATERIAL_WORK_QUEUE "+JSON.stringify({head,base,...stats,
+    status:"SCHEDULING_ONLY",authenticated_witnesses:0,full_semantic_adjudications:0}));
+});
