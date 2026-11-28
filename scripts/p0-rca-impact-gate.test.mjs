@@ -2165,6 +2165,8 @@ async function paLiveVerification({mutateReadback,manual=false,pending=false,ext
       return {digest:f.artifact.digest,bytes:1024};
     },
     baseManifest:()=>f.manifest,
+    // Synthetic API fixture: no real Git snapshot; real origin is tested separately.
+    resolveFullDiffContext:()=>undefined,
     env:{GITHUB_EVENT_NAME:manual?"workflow_dispatch":"pull_request",
       GITHUB_REF:manual?"refs/heads/build/p0-abs-fiscal-universal":"refs/pull/690/merge",
       GITHUB_SHA:PA_HEAD,
