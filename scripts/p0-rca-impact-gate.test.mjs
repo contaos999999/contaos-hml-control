@@ -5002,3 +5002,14 @@ async function materialAuthenticateCumulative(){
 if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
   test("P0 MATERIAL CUMULATIVE authenticate catalog",materialAuthenticateCumulative);
 }
+
+
+// RCA: the coexistence-only producer excludes N01 (CERTIFIED) and N10
+// (CANCELLED_BY_OWNER). Those states have different evaluator control flow.
+test("P0 MATERIAL TRIAGE: section 5 state-transition pair coverage is exhaustive",()=>{
+  const produced=new Set(S5_PAIRS_4.map(p=>p.id));
+  const ids=S5_BATCH_3.map(s5Id);
+  const missing=ids.flatMap((left,i)=>ids.slice(i+1).map(right=>left+"|"+right))
+    .filter(id=>!produced.has(id));
+  assert.deepEqual(missing,[],"missing state-specific pair producers: "+missing.join(","));
+});
