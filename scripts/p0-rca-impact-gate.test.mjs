@@ -3941,3 +3941,49 @@ test("P0 PLAN-870 negative controls: missing other path, extra, duplicate and un
     assert.ok(postBootstrapPrecert(v).issues.some(x=>x.includes("manifesto protegido e full_diff")));
   }
 });
+
+
+// Mutate only disposable Git indexes/objects; no ref or worktree is changed.
+test("P0 PLAN-870 negative Git objects: altered contract blob and mode, rename and false authority",()=>{
+  const f=postBootstrapFullDiffRedFixture();
+  const dir=mkdtempSync(join(tmpdir(),"p0-full-diff-870-"));
+  const env={...process.env,GIT_INDEX_FILE:join(dir,"index"),
+    GIT_AUTHOR_NAME:"RED fixture",GIT_AUTHOR_EMAIL:"fixture@example.invalid",
+    GIT_COMMITTER_NAME:"RED fixture",GIT_COMMITTER_EMAIL:"fixture@example.invalid"};
+  const git=(args,input)=>execFileSync("git",args,{env,input,encoding:"utf8",timeout:15000}).trim();
+  const mutate=(start,changes,parent=start)=>{
+    git(["read-tree",start]);
+    changes();
+    return git(["commit-tree",git(["write-tree"]),"-p",parent,"-m","P0 #870 negative fixture"]);
+  };
+  const put=(path,mode,blob)=>git(["update-index","--add","--cacheinfo",mode+","+blob+","+path]);
+  const reject=(base,head)=>{
+    const paths=git(["diff","--name-only",base,head]).split("\n").filter(Boolean);
+    const x={...f,base,head,paths,fullDiffContext:{base,head}};
+    const coverage=postBootstrapCoverage(x);
+    const precert=postBootstrapPrecert(x);
+    // Both consumers must reject the full_diff itself, not unrelated receipts.
+    assert.equal(coverage.rows.find(r=>r.id==="MANDATED_FULL_DIFF").status,"MISSING_WITNESS");
+    assert.ok(precert.issues.some(i=>i.includes("manifesto protegido e full_diff")));
+  };
+  try{
+    const blob=git(["rev-parse",f.base+":"+f.contract]);
+    const altered=git(["hash-object","-w","--stdin"],"invalid contract fixture");
+    const target=".github/workflows/contaos-frontend-zero-drift.yml";
+    const added="docs/frontend/governanca/P0_AUDITOR_FISCAL_UNIVERSAL_4_1.md";
+    const sourceBlob=git(["rev-parse",f.base+":"+target]);
+    reject(f.base,mutate(f.head,()=>put(f.contract,"100644",altered)));
+    reject(f.base,mutate(f.head,()=>put(f.contract,"100755",blob)));
+    reject(f.base,mutate(f.head,()=>put(target,"100755",git(["rev-parse",f.head+":"+target]))));
+    reject(f.base,mutate(f.head,()=>{
+      git(["update-index","--force-remove",target]);
+      put(added,"100644",sourceBlob);
+    }));
+    const plan="docs/frontend/planos/PLAN_P0_690_FULL_DIFF_POS_BOOTSTRAP_2026-11-28.md";
+    const falseBase=mutate(f.base,()=>put(plan,"100644",altered));
+    const falseHead=mutate(f.head,()=>put(plan,"100644",altered),falseBase);
+    reject(falseBase,falseHead);
+  }finally{
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
