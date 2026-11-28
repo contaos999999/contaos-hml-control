@@ -2816,6 +2816,48 @@ test("P0 SEMANTIC GATE fixture only: all 9316 pairs do not bypass authentication
   assert.equal(preauditFixture.semantic_completeness,"INCONCLUSIVE");
   assert.equal(preauditFixture.release,"INDEPENDENT_REVIEW_ELIGIBLE_ONLY");
   assert.equal(preauditFixture.independent_review_id,null);
+
+  // RED: a strict evidence provider must authenticate the exact material
+  // claim, not merely its reusable id and the two opaque run receipts.
+  // This is a SYNTHETIC contract regression; never material evidence.
+  const sortedJson=(v)=>Array.isArray(v)?v.map(sortedJson):
+    v!==null&&typeof v==="object"?Object.fromEntries(
+      Object.keys(v).sort().map(k=>[k,sortedJson(v[k])])):v;
+  const claimDigest=(claim)=>{
+    const {witness,negative_witness,independent_review_id,assisted_review_id,...facts}=claim;
+    return createHash("sha256").update(JSON.stringify(sortedJson(facts))).digest("hex");
+  };
+  const originalClaims=new Map([
+    ...preauditInput.rules,...preauditInput.sentences,
+    ...preauditInput.sources,...preauditInput.interactions,
+  ].map(row=>[row.id,{digest:claimDigest(row),positive:row.witness,negative:row.negative_witness}]));
+  let strictProviderCalls=0;
+  const strictWitness=async(witness,actualHead,id,kind,context)=>{
+    strictProviderCalls++;
+    const recorded=originalClaims.get(id);
+    return actualHead===head&&context?.base===base&&
+      context?.release_stage==="PRE_PROD"&&
+      context?.claim_sha256===recorded?.digest&&
+      isDeepStrictEqualForSemanticTest(witness,kind==="POSITIVE"?recorded?.positive:recorded?.negative);
+  };
+  function isDeepStrictEqualForSemanticTest(a,b){
+    return JSON.stringify(sortedJson(a))===JSON.stringify(sortedJson(b));
+  }
+  const bound=await assessSemanticPreauditGate({...preauditInput,
+    release_stage:"PRE_PROD",authenticateWitness:strictWitness});
+  assert.equal(bound.semantic_preaudit,"PASS",
+    "P0 SEMANTIC_CLAIM_BINDING_MISSING: provider cannot verify exact proposition digest; "+
+    JSON.stringify({issues:bound.issues,calls:strictProviderCalls}));
+  assert.equal(strictProviderCalls,originalClaims.size*2);
+  const changedClaim=await assessSemanticPreauditGate({...preauditInput,
+    release_stage:"PRE_PROD",
+    rules:preauditInput.rules.map((row,index)=>index===0?
+      {...row,interpretation:"Changed proposition with the same externally recorded witness and rule identity."}:row),
+    authenticateWitness:strictWitness});
+  assert.equal(changedClaim.release,"NO_GO",
+    "P0 SEMANTIC_REPLAY_CHANGED_CLAIM: stale witness must not authenticate altered interpretation");
+  assert.match(changedClaim.issues.join(" "),/SEMANTIC_POSITIVE_WITNESS_NOT_AUTHENTICATED/);
+
   const withoutWitness=await assessSemanticPreauditGate({...preauditInput,
     authenticateWitness:null});
   assert.equal(withoutWitness.semantic_preaudit,"INCONCLUSIVE");
