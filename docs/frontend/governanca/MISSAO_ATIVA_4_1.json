@@ -5,9 +5,12 @@
   "state": "ACTIVE",
   "target": {
     "pr": 679,
-    "head": "f827c023b6743e4a2efbf5bff6b4ce0e591d031b",
+    "head": "18e18870da94b4c97aba0851c3ea3cd43fae20d4",
     "branch": "main",
-    "objective": "Resolver e certificar a integração funcional V1/PR679 após instalação e prova do fiscal universal"
+    "objective": "Resolver e certificar a integração funcional V1/PR679 após instalação e prova do fiscal universal",
+    "observed_state": "MERGED",
+    "observed_merge_sha": "0959389935ade6ca90d499122a54756e4e556596",
+    "historical_head": "f827c023b6743e4a2efbf5bff6b4ce0e591d031b"
   },
   "allowed_dependencies": [
     690
@@ -46,8 +49,8 @@
     "blob": "9d037a37df8ae177f7f02123932e0ca60e7e3f81"
   },
   "last_proven": {
-    "milestone": "PR #691 integrada",
-    "merge_sha": "e007c4bad8f2c66c489c55e4752b71bb19c5ced0",
+    "milestone": "PLAN #868 integrado; sem certificação fiscal",
+    "merge_sha": "d12728c200137673f6fd0bfaadabaaf81dd6e168",
     "verified": true
   },
   "pending": [
@@ -56,11 +59,25 @@
     "Revisão técnica assistida do BUILD pré-PROD e auditoria independente exclusivamente no GATE PROD",
     "Prova operacional de fila e revogação",
     "Autorização administrativa expressa para ativação",
-    "Certificado de liberação da #679",
-    "Revalidar pin da dependência #690 após alterações de HEAD, mediante checkpoint protegido independente"
+    "Reconciliar liberação histórica da #679 já integrada, sem repetir merge ou inferir certificação",
+    "Revalidar pin da dependência #690 após alterações de HEAD, mediante checkpoint protegido independente",
+    "Revalidar transição protegida de bootstrap e pins antes de executar supervisor LIVE; nenhum App ou status privilegiado autorizado"
   ],
-  "next_task": "Implementar PR #690 com ativacao desabilitada; nenhuma conclusão de missão sem certificado e readback",
+  "next_task": "Produzir e autenticar evidências materiais #690 conforme PLAN #868; preservar missão em diagnóstico, sem certificação ou ativação",
   "dependency_heads": {
-    "690": "1e4a19028dad1c75212d179d9f3b27333207124b"
+    "690": "46cbd22cd7f3d007b837b18f53e5a51608c208d5"
+  },
+  "bootstrap_authority": {
+    "plan_pr": 868,
+    "merge_sha": "d12728c200137673f6fd0bfaadabaaf81dd6e168",
+    "plan_blob": "68351c6d1432f4f8380267f1d777abfd2d517ecb",
+    "red_head": "46cbd22cd7f3d007b837b18f53e5a51608c208d5",
+    "red_run": 46162418990,
+    "red_job": 141032459119,
+    "red_test": "P0 BOOTSTRAP_PROTECTED_CONTRACT_MISSING",
+    "current_plan_blob": "21c31ff831f1d1a2a4d9fec78d7dfacd019247c3",
+    "historical_plan_commit": "e007c4bad8f2c66c489c55e4752b71bb19c5ced0",
+    "scope": "DIAGNOSTIC_BOOTSTRAP_ONLY",
+    "activation_authorized": false
   }
 }
