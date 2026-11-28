@@ -4691,3 +4691,154 @@ async function s5AuthenticateBatch3(){
 if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
   test("P0 MATERIAL PLAN-S5-BATCH-3 authenticate seventeen pairs",s5AuthenticateBatch3);
 }
+
+
+// Material batch 4: 105 distinct pairwise diagnostic interaction probes.
+// These receipts intentionally omit the final normative pair decision:
+// coexistence of two evaluator discriminators is not full clause adjudication.
+const S5_PAIR_DISCRIMINATORS=[
+ {n:2,code:"N02",detail:"unexpected target branch",change:"target_branch=other",apply:e=>({...e,target_branch:"other"})},
+ {n:3,code:"N03",detail:"protected main contract/PLAN provenance",change:"plan_blob=head",apply:e=>({...e,plan_blob:e.head})},
+ {n:4,code:"N04",detail:"",change:"first required check neutral",apply:e=>({...e,checks:e.checks.map((x,i)=>i?x:{...x,conclusion:"neutral"})})},
+ {n:5,code:"N05",detail:"head drift",change:"live_head=base",apply:e=>({...e,live_head:e.base})},
+ {n:6,code:"N06",detail:"missing or mixed audit modality",change:"mixed independent_audit",apply:e=>({...e,independent_audit:{}})},
+ {n:7,code:"N07",detail:"auditor session not completed",change:"runner_status=interrupted",apply:e=>({...e,runner_status:"interrupted"})},
+ {n:8,code:"N08",detail:"same attempt repeated without cause correction",change:"attempts_without_delta=2",apply:e=>({...e,attempts_without_delta:2})},
+ {n:9,code:"N09",detail:"concurrent lease conflict",change:"lock_conflict=true",apply:e=>({...e,lock_conflict:true})},
+ {n:11,code:"N11",detail:"tool/API unavailable",change:"tooling=unavailable",apply:e=>({...e,tooling:"unavailable"})},
+ {n:12,code:"N12",detail:"review signed for different head",change:"review.head=base",apply:e=>({...e,review:{...e.review,head:e.base}})},
+ {n:13,code:"N13",detail:"publisher integration identity unverified",change:"publisher.verified_origin=false",apply:e=>({...e,publisher:{...e.publisher,verified_origin:false}})},
+ {n:14,code:"N02",detail:"PR outside protected mission",change:"pr=999999",apply:e=>({...e,pr:999999})},
+ {n:15,code:"N15",detail:"trusted publisher unavailable",change:"publisher.available=false",apply:e=>({...e,publisher:{...e.publisher,available:false}})},
+ {n:16,code:"N16",detail:"fresh GitHub App group status absent",change:"publisher.sha=head",apply:e=>({...e,publisher:{...e.publisher,sha:e.head}})},
+ {n:17,code:"N17",detail:"authorization stale or revoked",change:"owner_authorization.revoked=true",apply:e=>({...e,owner_authorization:{...e.owner_authorization,revoked:true}})}
+];
+const s5PairRuleId=x=>s5Id(S5_BATCH_3.find(d=>d.n===x.n));
+const S5_PAIRS_4=S5_PAIR_DISCRIMINATORS.flatMap((left,i)=>
+  S5_PAIR_DISCRIMINATORS.slice(i+1).map(right=>({left,right,id:s5PairRuleId(left)+"|"+s5PairRuleId(right)})));
+const s5PairTestName=(p,polarity)=>"P0 MATERIAL PAIR "+p.id+" "+polarity+" diagnostic coexistence";
+function s5PairClaims(snapshot,origin){
+  const byN=new Map(S5_BATCH_3.map(d=>[d.n,{d,claim:s5Claim(d,snapshot,origin)}]));
+  const ruleOrder=buildSevenAxisSemanticBacklog(inventoryProtectedSemanticLines(readP0690ProtectedSources(snapshot.base).semanticSources)).normative_rules.map(x=>x.rule_id);
+  assert.equal(S5_PAIRS_4.length,105);
+  assert.equal(new Set(S5_PAIRS_4.map(x=>x.id)).size,105);
+  return S5_PAIRS_4.map(p=>{
+    const a=byN.get(p.left.n),b=byN.get(p.right.n);
+    const left=a.claim.id,right=b.claim.id;
+    assert.ok(ruleOrder.indexOf(left)>=0&&ruleOrder.indexOf(left)<ruleOrder.indexOf(right));
+    assert.equal(p.id,left+"|"+right);
+    return {id:p.id,pair_id:p.id,left_rule_id:left,right_rule_id:right,head:snapshot.head,base:snapshot.base,
+      source_links:[...new Set([...a.claim.source_links,...b.claim.source_links])],
+      source_blob:origin.source.blob,
+      diagnostic_relation:"COEXISTENCE_OF_SELECTED_DISCRIMINATORS_ONLY",
+      interpretation:left+" ("+a.d.topic+") requires "+a.d.positive+
+        "; "+right+" ("+b.d.topic+") requires "+b.d.positive+
+        ". This probe checks that the selected diagnostics "+p.left.code+" ["+p.left.detail+"] and "+
+        p.right.code+" ["+p.right.detail+"] are not reported for the controlled baseline and remain distinguishable under individual and combined changes.",
+      counterexample:"Starting from the same controlled group vector, apply "+p.left.change+" for "+left+
+        " and "+p.right.change+" for "+right+". A masking defect would suppress one targeted diagnostic when the other change is present, or report it before its own antecedent occurs.",
+      pair_rationale:left+" and "+right+" are grounded in separate protected source clauses. "+
+        "The actual candidate evaluator is called on the valid vector, each single change and both composition orders; only the selected discriminator interaction is tested.",
+      conflict_conditions:["Either individual mutation must retain its diagnostic when the other mutation is applied; evaluation must remain nonauthoritative."],
+      partial_scope:"CONTROLLED_DIAGNOSTIC_PREDICATE_INTERACTION_ONLY; final normative relation and LIVE enforcement not adjudicated",
+      source_evidence:[{rule:left,links:a.claim.source_links,blob:a.claim.source_blob},{rule:right,links:b.claim.source_links,blob:b.claim.source_blob}]};
+  });
+}
+function s5PairBaseline(snapshot,origin){
+  const e=s5ControlledEvidence(snapshot,origin);
+  return {...e,event:"merge_group",candidate_sha:snapshot.base,
+    merge_group:{state:"active",sha:snapshot.base,base:snapshot.base,prs:[690]},
+    checks:e.checks.map(x=>({...x,sha:snapshot.base})),
+    publisher:{available:true,sha:snapshot.base,state:"success",verified_origin:true}};
+}
+const s5PairExpected=(pair,polarity)=>polarity==="POSITIVE"?
+  "CONTROLLED_BASELINE_CLEARS_"+s5PairRuleId(pair.left)+"_AND_"+s5PairRuleId(pair.right):
+  "SINGLE_AND_JOINT_MUTATIONS_RETAIN_"+s5PairRuleId(pair.left)+"_AND_"+s5PairRuleId(pair.right);
+function s5ExecutePair(pair,polarity,snapshot,origin){
+  const baseline=s5PairBaseline(snapshot,origin);
+  const evaluate=(e)=>{const r=s3Evaluate(origin.contract,e);s3NoAuthority(r);
+    assert.ok(r.issues.some(i=>i.code==="N16"&&i.detail.includes("activation_authorized=false")));
+    return r;};
+  const found=(r,d)=>r.issues.some(i=>i.code===d.code&&(!d.detail||i.detail.includes(d.detail)));
+  const assertPair=(r,l,rgt)=>{
+    assert.equal(found(r,pair.left),l,pair.id+" left discriminator");
+    assert.equal(found(r,pair.right),rgt,pair.id+" right discriminator");
+  };
+  assertPair(evaluate(baseline),false,false);
+  if(polarity==="NEGATIVE"){
+    const leftOnly=pair.left.apply(baseline),rightOnly=pair.right.apply(baseline);
+    assertPair(evaluate(leftOnly),true,false);
+    assertPair(evaluate(rightOnly),false,true);
+    const ab=pair.right.apply(leftOnly),ba=pair.left.apply(rightOnly);
+    assert.deepEqual(ab,ba,pair.id+" mutation order");
+    const abResult=evaluate(ab),baResult=evaluate(ba);
+    assertPair(abResult,true,true);assertPair(baResult,true,true);
+    assert.deepEqual(abResult,baResult,pair.id+" diagnostic order");
+  }
+  return s5PairExpected(pair,polarity);
+}
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  let contextPromise;
+  for(const [i,pair] of S5_PAIRS_4.entries())test(s5PairTestName(pair,polarity),async()=>{
+    contextPromise??=(async()=>{
+      const context=await s3BatchProducerContext(polarity);
+      const claims=s5PairClaims(context.snapshot,context.origin);
+      return {...context,claims};
+    })();
+    const {snapshot,origin,claims,...receipt}=await contextPromise;
+    const claim=claims[i];
+    assert.equal(claim.id,pair.id);
+    const observed=s5ExecutePair(pair,polarity,snapshot,origin);
+    const expected=s5PairExpected(pair,polarity);assert.equal(observed,expected);
+    if(i===S5_PAIRS_4.length-1)assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+    console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+      schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),
+      polarity,...receipt,release_stage:"PRE_PROD",test_name:s5PairTestName(pair,polarity),expected,observed
+    }));
+  });
+}
+async function s5AuthenticatePairs4(){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request_review");
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  const origin=await s3ProtectedContract(base,head);
+  const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
+  assert.equal(listing.total_count,listing.workflow_runs.length);
+  const provider=await createSemanticGithubEvidenceProvider({head,base});
+  const claims=s5PairClaims(snapshot,origin);
+  const receipts=new Map(claims.map(c=>[c.id,{}]));
+  for(const polarity of ["POSITIVE","NEGATIVE"]){
+    const producer=S3_01_PRODUCERS[polarity];
+    const candidates=listing.workflow_runs.filter(r=>r.event==="pull_request"&&r.head_sha===head&&r.status==="completed"&&r.conclusion==="success"&&
+      r.path===producer.workflow&&r.pull_requests.some(p=>p.number===690&&p.head.sha===head&&p.base.sha===base)).sort((a,b)=>b.id-a.id);
+    for(const run of candidates){
+      const jobs=await s3Api("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs?per_page=100");
+      assert.equal(jobs.total_count,jobs.jobs.length);
+      for(const job of jobs.jobs.filter(j=>j.name===producer.job&&j.conclusion==="success"&&j.steps.some(s=>s.name===producer.step&&s.conclusion==="success"))){
+        const raw=await s3Api("/actions/jobs/"+job.id+"/logs",true);
+        const markers=raw.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"").replace(/\x1b\[[0-9;]*m/g,"").trim().replace(/^# /,""))
+          .filter(x=>x.startsWith("CONTAOS_SEMANTIC_WITNESS_V1 ")).map(x=>JSON.parse(x.slice("CONTAOS_SEMANTIC_WITNESS_V1 ".length)));
+        const log_sha256=createHash("sha256").update(raw).digest("hex");
+        for(const claim of claims){
+          if(receipts.get(claim.id)[polarity])continue;
+          const hits=markers.filter(x=>x.record_id===claim.id&&x.polarity===polarity);
+          if(hits.length!==1)continue;
+          const w={...hits[0],run_url:"https://github.com/"+S3_01_REPO+"/actions/runs/"+run.id,log_sha256};
+          if(await provider.authenticateWitness(w,head,claim.id,polarity,{base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256:semanticClaimSha256(claim)}))receipts.get(claim.id)[polarity]=w;
+        }
+      }
+    }
+  }
+  const rows=claims.map(claim=>{
+    const {POSITIVE:witness,NEGATIVE:negative_witness}=receipts.get(claim.id);
+    assert.ok(witness&&negative_witness,"missing authenticated pair witness "+claim.id);
+    assert.notEqual(witness.run_id,negative_witness.run_id);return {...claim,witness,negative_witness};
+  });
+  assert.equal(await provider.readback(),true);assert.deepEqual(await s3Snapshot(),snapshot);
+  for(const row of rows)console.log("CONTAOS_SEMANTIC_BATCH4_AUTHENTICATED_V1 "+JSON.stringify(row));
+  assert.equal(rows.length,105);
+}
+if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
+  test("P0 MATERIAL PLAN-S5-BATCH-4 authenticate 105 diagnostic pairs",s5AuthenticatePairs4);
+}
