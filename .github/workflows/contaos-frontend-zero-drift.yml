@@ -87,8 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           sleep 2
-          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-01 POSITIVE protected contract diagnostic$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-positive.tap"
-          grep -Fqx '# pass 1' "$RUNNER_TEMP/s3-01-positive.tap"
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL PLAN-S3-(01|03|04|05|06|07|08|10) POSITIVE .+ diagnostic$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-positive.tap"
+          grep -Fqx '# pass 8' "$RUNNER_TEMP/s3-01-positive.tap"
           grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-positive.tap"
           sleep 2
       - name: Setup Bun
