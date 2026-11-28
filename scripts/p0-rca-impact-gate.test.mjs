@@ -3989,3 +3989,171 @@ test("P0 PLAN-870 negative Git objects: altered contract blob and mode, rename a
     rmSync(dir,{recursive:true,force:true});
   }
 });
+
+
+// PLAN #868 material pilot, BUILD diagnostic scope only. Dedicated workflow
+// steps opt in; the ordinary full suite never emits synthetic receipts.
+const S3_01_REPO="contaos999999/contaos-hml-control";
+const S3_01_CONTRACT="docs/frontend/governanca/MISSAO_ATIVA_4_1.json";
+const S3_01_PLAN="docs/frontend/planos/PLAN_P0_AUDITOR_FISCAL_UNIVERSAL_2026-11-20.md";
+const S3_01_BOOTSTRAP="2ec89f664e21a3a2fc9a59606231fb81beb9d272";
+const S3_01_BLOB="a237e3ed2b71a1a9db523e681aa1a8cf55cdf2f6";
+const S3_01_PRODUCERS={
+  POSITIVE:{job:"ContaOS Frontend Zero-Drift",step:"P0 MATERIAL PLAN-S3-01 positive witness",workflow:".github/workflows/contaos-frontend-zero-drift.yml"},
+  NEGATIVE:{job:"P0-ABS Adversarial V2 executavel",step:"P0 MATERIAL PLAN-S3-01 negative witness",workflow:".github/workflows/contaos-auditoria-controller.yml"}
+};
+const s3Git=(...args)=>execFileSync("git",args,{encoding:"utf8",timeout:15000}).trim();
+const s3Sha=x=>typeof x==="string"&&/^[0-9a-f]{40}$/.test(x);
+function s3Blob(bytes){
+  return createHash("sha1").update(Buffer.concat([Buffer.from("blob "+bytes.length+"\0"),bytes])).digest("hex");
+}
+async function s3Api(path,raw=false){
+  assert.ok(process.env.GITHUB_TOKEN,"material producer requires read-only Actions token");
+  assert.ok(path.startsWith("/"),"invalid API path");
+  const response=await fetch("https://api.github.com/repos/"+S3_01_REPO+path,{
+    headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json",
+      "X-GitHub-Api-Version":"2022-11-28","User-Agent":"ContaOS-Material-S3-01"},
+    signal:AbortSignal.timeout(30000)
+  });
+  assert.ok(response.ok,"material read-only API "+response.status+" "+path);
+  return raw?response.text():response.json();
+}
+async function s3Snapshot(){
+  const [pr,main,branch,bootstrap]=await Promise.all([
+    s3Api("/pulls/690"),s3Api("/git/ref/heads/main"),s3Api("/branches/main"),s3Api("/pulls/869")
+  ]);
+  const head=pr.head?.sha,base=pr.base?.sha;
+  assert.ok(s3Sha(head)&&s3Sha(base));
+  assert.equal(pr.number,690);assert.equal(pr.state,"open");
+  assert.equal(pr.merged,false);assert.equal(pr.draft,false);
+  assert.equal(pr.base.ref,"main");assert.equal(pr.head.ref,"build/p0-abs-fiscal-universal");
+  assert.equal(pr.head.repo.full_name,S3_01_REPO);assert.equal(pr.base.repo.full_name,S3_01_REPO);
+  assert.equal(main.object.sha,base);assert.equal(branch.commit.sha,base);
+  assert.equal(branch.protected,true,"main must be protected");
+  assert.equal(bootstrap.merged,true);assert.equal(bootstrap.merge_commit_sha,S3_01_BOOTSTRAP);
+  assert.equal(s3Git("merge-base",S3_01_BOOTSTRAP,base),S3_01_BOOTSTRAP);
+  assert.equal(s3Git("merge-base",base,head),base);
+  return {head,base,author:pr.user.login};
+}
+async function s3ProtectedContract(base,head){
+  const apiFile=await s3Api("/contents/"+S3_01_CONTRACT+"?ref="+base);
+  assert.equal(apiFile.encoding,"base64");assert.equal(apiFile.sha,S3_01_BLOB);
+  const bytes=Buffer.from(apiFile.content,"base64");
+  assert.equal(s3Blob(bytes),apiFile.sha);
+  assert.deepEqual(execFileSync("git",["show",base+":"+S3_01_CONTRACT]),bytes);
+  const entry="100644 blob "+S3_01_BLOB+"\t"+S3_01_CONTRACT;
+  assert.equal(s3Git("ls-tree",base,"--",S3_01_CONTRACT),entry);
+  assert.equal(s3Git("ls-tree",head,"--",S3_01_CONTRACT),entry);
+  const contract=JSON.parse(bytes.toString("utf8"));
+  assert.equal(contract.activation_authorized,false);assert.equal(contract.state,"ACTIVE");
+  assert.equal(contract.immutable_plan.path,S3_01_PLAN);
+  const protectedSources=readP0690ProtectedSources(base);
+  assert.equal(protectedSources.normative.verdict,"PASS");
+  assert.equal(protectedSources.normative.planBlob,contract.immutable_plan.blob);
+  const inventory=inventoryProtectedSemanticLines(protectedSources.semanticSources);
+  const rule=buildSevenAxisSemanticBacklog(inventory).normative_rules.find(x=>x.rule_id==="PLAN-S3-01");
+  assert.ok(rule&&rule.source_links.length===1);
+  const source=inventory.lines.find(x=>x.id===rule.source_links[0]);
+  assert.equal(source.path,S3_01_PLAN);assert.equal(source.line,23);
+  assert.match(source.text,/Contrato imutável por revisão protegida/);
+  return {contract,source,blob:apiFile.sha};
+}
+function s3Claim(snapshot,origin){
+  const {head,base}=snapshot;
+  const source=origin.source.path+":"+origin.source.line+"@"+origin.source.blob;
+  return {id:"PLAN-S3-01",rule_id:"PLAN-S3-01",head,base,
+    source_links:[origin.source.id],source_blob:origin.source.blob,
+    interpretation:"No BUILD diagnostico, selecionar exclusivamente o contrato versionado na main protegida, validado contra Git e API de leitura. O avaliador local nao constitui instalacao do watchdog nem autorizacao de merge.",
+    counterexample:"Um contrato candidato pode manter JSON valido e alterar o objetivo unilateralmente; a origem PR-candidate nao satisfaz N03 e nunca autoriza certificacao.",
+    axes:{
+      authority:{actor:"revisao protegida da main, nao executor da PR",source},
+      antecedent:{event:"PR #690 aberta, main protegida e bootstrap #869 integrado; leitura do contrato pelo SHA da base",source},
+      outcomes:{positive:{decision:"N03 ausente para contrato protegido autenticado; diagnostico sem autorizacao",source},
+        negative:{decision:"N03 presente para contrato candidato unilateral; NO-GO",source}},
+      interactions:{clauses:["PLAN-S3-04","PLAN-S3-06","PLAN-S3-07"],counterexample:"Identidade do contrato nao substitui lock, recibos, freshness ou revisao formal."},
+      live:{source:"GET main/PR/contents e objetos Git reais; avaliador offline, sem watchdog LIVE",url:"https://github.com/"+S3_01_REPO+"/pull/690",head},
+      revocation:{trigger:"mudanca de HEAD/base invalida snapshot; pin/checkpoint ainda exigem ato protegido; N05 permanece fail-closed",source},
+      boundary:{phase:"BUILD diagnostico PRE_PROD",external:"N17(c), watchdog LIVE, App, fila, HML e PROD nao comprovados nem autorizados"}
+    }};
+}
+function s3Evaluate(contract,evidence){
+  const cleanEnv={...process.env};
+  for(const key of ["GITHUB_TOKEN","CONTAOS_CANONICAL_READ_TOKEN","GH_TOKEN","GITHUB_PAT"])delete cleanEnv[key];
+  const code=[
+    "import json,sys,importlib.util",
+    "s=importlib.util.spec_from_file_location('supervisor','scripts/auditoria/mission-supervisor.py')",
+    "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)",
+    "data=json.load(sys.stdin)",
+    "print(json.dumps(m.evaluate(data['contract'],data['evidence'])))"
+  ].join("\n");
+  const result=spawnSync("python",["-B","-c",code],{env:cleanEnv,input:JSON.stringify({contract,evidence}),encoding:"utf8",timeout:20000});
+  assert.equal(result.status,0,result.stderr);
+  return JSON.parse(result.stdout);
+}
+async function s3Produce(polarity){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request");
+  assert.equal(process.env.GITHUB_REPOSITORY,S3_01_REPO);
+  const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8"));
+  assert.equal(event.pull_request.number,690);
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  assert.equal(event.pull_request.head.sha,head);assert.equal(event.pull_request.base.sha,base);
+  assert.equal(s3Git("rev-parse",head+"^{tree}"),s3Git("rev-parse","HEAD^{tree}"));
+  const origin=await s3ProtectedContract(base,head);
+  const claim=s3Claim(snapshot,origin);
+  const evidence={repo:S3_01_REPO,pr:690,head,base,live_base:base,live_head:head,
+    target_branch:"main",contract_source:"protected-main",contract_blob:origin.blob,
+    plan_blob:origin.contract.immutable_plan.blob,contract_integrity_verified:true,
+    event:"pull_request",candidate_sha:head,author:snapshot.author,
+    release_stage:"PRE_PROD"};
+  const baseline=s3Evaluate(origin.contract,evidence);
+  const codes=x=>x.issues.map(i=>i.code);
+  assert.equal(baseline.certified,false);assert.equal(baseline.eligible,false);
+  assert.equal(baseline.authoritative,false);assert.equal(codes(baseline).includes("N03"),false);
+  assert.ok(codes(baseline).includes("N16"));
+  let observed="PROTECTED_CONTRACT_N03_CLEAR_DIAGNOSTIC_ONLY";
+  if(polarity==="NEGATIVE"){
+    const candidate=structuredClone(origin.contract);
+    candidate.target.objective+=" | unilateral candidate amendment";
+    const candidateBlob=s3Blob(Buffer.from(JSON.stringify(candidate),"utf8"));
+    assert.notEqual(candidateBlob,origin.blob);
+    const negative=s3Evaluate(candidate,{...evidence,contract_source:"PR-candidate",
+      contract_blob:candidateBlob,contract_integrity_verified:false});
+    assert.ok(codes(negative).includes("N03"));
+    assert.equal(negative.certified,false);assert.equal(negative.eligible,false);
+    assert.equal(negative.authoritative,false);
+    const stale=s3Evaluate(origin.contract,{...evidence,live_base:S3_01_BOOTSTRAP});
+    assert.ok(codes(stale).includes("N05"));assert.equal(stale.certified,false);
+    observed="CANDIDATE_N03_AND_STALE_N05_REJECTED_NO_GO";
+  }
+  assert.deepEqual(await s3Snapshot(),snapshot,"readback: snapshot changed");
+  const run_id=Number(process.env.GITHUB_RUN_ID),run_attempt=Number(process.env.GITHUB_RUN_ATTEMPT);
+  assert.ok(Number.isSafeInteger(run_id)&&run_id>0&&Number.isSafeInteger(run_attempt)&&run_attempt>0);
+  const producer=S3_01_PRODUCERS[polarity];
+  const [run,jobs]=await Promise.all([
+    s3Api("/actions/runs/"+run_id),
+    s3Api("/actions/runs/"+run_id+"/attempts/"+run_attempt+"/jobs?per_page=100")
+  ]);
+  assert.equal(run.id,run_id);assert.equal(run.run_attempt,run_attempt);
+  assert.equal(run.event,"pull_request");assert.equal(run.head_sha,head);
+  assert.equal(run.path,producer.workflow);assert.equal(run.repository.full_name,S3_01_REPO);
+  assert.ok(run.pull_requests.some(x=>x.number===690&&x.head.sha===head&&x.base.sha===base));
+  assert.equal(jobs.total_count,jobs.jobs.length);
+  const matches=jobs.jobs.filter(x=>x.name===producer.job&&x.run_id===run_id&&x.head_sha===head&&x.status==="in_progress");
+  assert.equal(matches.length,1);
+  const source_path="scripts/p0-rca-impact-gate.test.mjs";
+  const source_blob=s3Git("rev-parse",head+":"+source_path);
+  assert.equal(s3Blob(readFileSync(source_path)),source_blob);
+  const test_name="P0 MATERIAL PLAN-S3-01 "+polarity+" protected contract diagnostic";
+  const expected=polarity==="POSITIVE"?"PROTECTED_CONTRACT_N03_CLEAR_DIAGNOSTIC_ONLY":"CANDIDATE_N03_AND_STALE_N05_REJECTED_NO_GO";
+  assert.equal(observed,expected);
+  console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+  console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+    schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),
+    polarity,head,base,release_stage:"PRE_PROD",run_id,run_attempt,job_id:matches[0].id,
+    source_path,source_blob,test_name,step_name:producer.step,expected,observed
+  }));
+}
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  test("P0 MATERIAL PLAN-S3-01 "+polarity+" protected contract diagnostic",async()=>s3Produce(polarity));
+}
