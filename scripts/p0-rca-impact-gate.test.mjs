@@ -3870,3 +3870,74 @@ test("P0 PLAN-S3-01 bootstrap: protected base must supply active mission contrac
   assert.equal(contract.activation_authorized, false);
   assert.equal(contract.state, "ACTIVE");
 });
+
+
+// PLAN #870: RED focal of both full_diff consumers. Real protected Git
+// snapshot; fixture receipts in the second test are not certification.
+function postBootstrapFullDiffRedFixture() {
+  const base="b07b7cd4d8f27fa1676100a6a41faa3b1881c8e1";
+  const head="3e0277b0606718851294c3dd44aead5fb344495d";
+  const contract="docs/frontend/governanca/MISSAO_ATIVA_4_1.json";
+  const git=(args)=>execFileSync("git",args,{encoding:"utf8",timeout:15000}).trim();
+  assert.equal(git(["merge-base",base,head]),base);
+  const {manifest}=readP0690ProtectedSources(base);
+  const paths=git(["diff","--name-only",base,head]).split("\n").filter(Boolean);
+  const protectedEntry=git(["ls-tree",base,"--",contract]);
+  assert.match(protectedEntry,/^100644 blob a237e3ed2b71a1a9db523e681aa1a8cf55cdf2f6\s/);
+  assert.equal(git(["ls-tree",head,"--",contract]),protectedEntry);
+  assert.equal(JSON.parse(git(["show",base+":"+contract])).activation_authorized,false);
+  assert.equal(manifest.files.length,14);
+  assert.equal(paths.length,13);
+  assert.deepEqual([...paths].sort(),manifest.files.filter(p=>p!==contract).sort());
+  return {base,head,contract,manifest,paths,
+    fullDiffContext:{base,head}};
+}
+function postBootstrapCoverage(f) {
+  return auditFullProtocolCoverage({
+    protocol:readFileSync("docs/frontend/governanca/P0_AUDITOR_FISCAL_UNIVERSAL_4_1.md","utf8"),
+    tests:{python:readFileSync("scripts/auditoria/test_mission_supervisor.py","utf8"),
+      rca:readFileSync("scripts/p0-rca-impact-gate.test.mjs","utf8"),
+      queue:readFileSync("scripts/ci/merge-group-context.test.mjs","utf8")},
+    source:readFileSync("scripts/p0-rca-impact-gate.mjs","utf8"),
+    workflow:readFileSync(".github/workflows/contaos-auditoria-controller.yml","utf8"),
+    manifest:f.manifest,paths:f.paths,mission:{activation_authorized:false},
+    fullDiffContext:f.fullDiffContext});
+}
+function postBootstrapPrecert(f) {
+  const x=paFixture();
+  x.expectedHead=f.head;x.expectedBase=f.base;x.currentMain=f.base;
+  x.pr.head.sha=f.head;x.pr.base.sha=f.base;
+  return validateAssistantPrecertRelease({...x,manifest:f.manifest,
+    paths:f.paths,fullDiffContext:f.fullDiffContext});
+}
+test("P0 PLAN-870 RED: matrix must accept exact 13 plus protected identical bootstrap",()=>{
+  const f=postBootstrapFullDiffRedFixture();
+  const out=postBootstrapCoverage(f);
+  assert.equal(out.rows.find(x=>x.id==="MANDATED_FULL_DIFF").status,
+    "STRUCTURAL_WITNESS","PLAN_870_MATRIX_REJECTS_PROTECTED_BOOTSTRAP");
+});
+test("P0 PLAN-870 RED: precert scope must accept exact 13 plus protected identical bootstrap",()=>{
+  const f=postBootstrapFullDiffRedFixture();
+  const out=postBootstrapPrecert(f);
+  // Inspect scope only. Fixture receipts must never grant release.
+  assert.equal(out.pass,false);
+  assert.equal(out.issues.some(x=>x.includes("manifesto protegido e full_diff")),false,
+    "PLAN_870_PRECERT_REJECTS_PROTECTED_BOOTSTRAP");
+});
+test("P0 PLAN-870 negative controls: missing other path, extra, duplicate and unavailable origin",()=>{
+  const f=postBootstrapFullDiffRedFixture();
+  const variants=[
+    {...f,paths:f.paths.slice(1)},
+    {...f,paths:[...f.paths.slice(1),f.contract]},
+    {...f,paths:[...f.paths,"src/foreign.ts"]},
+    {...f,paths:[...f.paths.slice(1),f.paths[1]]},
+    {...f,fullDiffContext:undefined},
+    {...f,fullDiffContext:{base:f.base,head:"0".repeat(40)}},
+    {...f,fullDiffContext:{base:"2ec89f664e21a3a2fc9a59606231fb81beb9d272",head:f.head}}
+  ];
+  for(const v of variants){
+    assert.equal(postBootstrapCoverage(v).rows.find(x=>x.id==="MANDATED_FULL_DIFF").status,
+      "MISSING_WITNESS");
+    assert.ok(postBootstrapPrecert(v).issues.some(x=>x.includes("manifesto protegido e full_diff")));
+  }
+});
