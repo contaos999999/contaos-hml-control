@@ -1,0 +1,46 @@
+name: ContaOS Work recovery - read only
+on:
+  push:
+    branches: ['recovery/p0-work-3859fcf']
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '945de8f7c4e21ccb2ac35ab672389998eae8acd7'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Export exact snapshot objects for local bundle recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          h=945de8f7c4e21ccb2ac35ab672389998eae8acd7
+          b=b07b7cd4d8f27fa1676100a6a41faa3b1881c8e1
+          test "$(git rev-parse HEAD)" = "$h"
+          mkdir -p "$RUNNER_TEMP/p0-work-recovery"
+          {
+            for sha in "$h" "$b"; do
+              git cat-file -e "$sha^{commit}"
+              printf '%s\n' "$sha"
+              git rev-parse "$sha^{tree}"
+              git ls-tree -r -t "$sha" | awk '$2 != "commit" {print $3}'
+            done
+            for sha in f8c38364f0b88aa56df4216f9b26fb5483fa9fca 5f74a129e9c02ba4f5dfe344cae4a1359ab30d89 adfaaaefa5092f4883e8d9f1cffacbd8fe2d51b7 31de08afb12ef0b36325ec1364c647f5697bad6e 5356b83353adaed4c0d1269113957af9b49d99cd 9607b073aeb5bfae6eea18d8a0d5b1f89f64ca33 fe6cd49d8ca34e590d068d73844029ba222515f7 33462488ae65e51db73aef5d14c72cec7e6fa894 d7de69a7100bb87ef9d2460cc0170b08f51199be 8cc430a8a5025a9ba7ef55722b9143b8b5e2174b; do
+              if git cat-file -e "$sha" 2>/dev/null; then printf '%s\n' "$sha"; fi
+            done
+          } | sort -u > "$RUNNER_TEMP/p0-work-recovery/objects.txt"
+          git pack-objects --stdout < "$RUNNER_TEMP/p0-work-recovery/objects.txt" > "$RUNNER_TEMP/p0-work-recovery/snapshots.pack"
+          cd "$RUNNER_TEMP/p0-work-recovery"
+          printf '%s\n%s\n' "$h" "$b" > boundaries.txt
+          sha256sum objects.txt snapshots.pack boundaries.txt > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contaos-work-recovery-3859fcf
+          path: ${{ runner.temp }}/p0-work-recovery
+          if-no-files-found: error
+          retention-days: 3

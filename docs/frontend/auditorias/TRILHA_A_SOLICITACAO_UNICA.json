@@ -1,9 +1,0 @@
-{
-  "schema_version": 1,
-  "issue": 317,
-  "operation": "audit",
-  "request_id": "integracao-v1-fase2-nav-20261113-r14",
-  "approved_parent_sha": "795a3e26d1bbab16fcaac7f24990e6f848c5cf3e",
-  "frontend_sha": "e6c8cb06dac2a6cdc225b0705ef984ed3e398d97",
-  "deployment_id": "dpl_9t3QDhWhNt1jiTQvewhUKanSm6Dz"
-}
