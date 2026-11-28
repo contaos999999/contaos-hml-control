@@ -4487,3 +4487,207 @@ async function s3AuthenticateBatch2(){
 if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
   test("P0 MATERIAL PLAN-S3-BATCH-2 authenticate seven pairs",s3AuthenticateBatch2);
 }
+
+
+// Material batch 3: PLAN section 5 N01-N17, individual diagnostic
+// counterfactuals. These do NOT simulate native enforcement as a real PASS.
+const S5_BATCH_3=[
+ [1,"completed report","DONE ou resultado verde nao pode substituir merge e checkpoint; em contrato ACTIVE o supervisor permanece sem autoridade de certificacao.","Um recibo de certificacao autodeclarado, sem checkpoint, deve registrar N01.","titular e integracao protegida","relatorio local DONE com contrato ACTIVE","ACTIVE_REPORT_NOT_CERTIFIED","INCOMPLETE_CERTIFIED_RECEIPT_N01",["PLAN-S3-06","PLAN-S3-03"],"Relatorio de BUILD nao satisfaz prova administrativa.","Ausencia de checkpoint ou readback invalida certificacao.","Merge e checkpoint reais nao executados neste teste."],
+ [2,"authorized target","A excecao de PR filha e delimitada pelo contrato protegido, pelo repositorio e pela branch alvo; nao constitui permissao geral de outra missao.","Uma PR estranha ou branch alvo diferente deve registrar N02 mesmo com contrato valido.","contrato protegido e controlador","PR 690 e target main","AUTHORIZED_TARGET_N02_CLEAR","WRONG_TARGET_OR_REPO_N02",["PLAN-S3-04","PLAN-S5-15"],"A dependencia formal nao autoriza outro alvo.","Mudanca de alvo, repositorio ou PR invalida o contexto.","Gate obrigatorio real exige prova separada."],
+ [3,"contract provenance","O blob do PLAN vinculado ao contrato e a origem protegida sao predicados cumulativos de N03; a alteracao unilateral nao satisfaz essa verificacao.","Trocar o blob do PLAN ou marcar a origem como candidata deve produzir N03.","revisao protegida da main","contrato e PLAN autenticados por Git/API","PINNED_PLAN_AND_ORIGIN_N03_CLEAR","UNPINNED_PLAN_OR_CANDIDATE_N03",["PLAN-S3-01","PLAN-S5-06"],"Blob autentico nao dispensa origem protegida.","Alteracao do PLAN ou origem revoga a evidencia.","O avaliador recebe prova de origem; ativacao do produtor confiavel e externa."],
+ [4,"required checks","Cada check requerido precisa aparecer uma vez no SHA efetivo com status concluido e success; neutral, skipped, ausencia ou duplicata sao falhas diagnosticas.","Mesmo checks verdes de outro SHA ou dois checks homonimos nao comprovam N04.","GitHub e supervisor diagnostico","vetor controlado de checks requeridos do contrato","EXACT_REQUIRED_CHECK_VECTOR_N04_CLEAR","STALE_NEUTRAL_SKIPPED_MISSING_DUPLICATE_N04",["PLAN-S5-06","PLAN-S5-17"],"Check individual nao substitui status do grupo.","Mudanca do SHA ou conclusao exige nova evidencia.","Checks sinteticos exercitam o validador, nao provam elegibilidade nativa."],
+ [5,"snapshot freshness","A identidade HEAD/base atual deve coincidir com o snapshot observado; deriva separada de qualquer um exige N05, mesmo se o outro for preservado.","Manter o HEAD e trocar a base, ou preservar a base e trocar o HEAD, nao valida recibo antigo.","GitHub ref viva e controlador","HEAD e base obtidos por GET e Git","HEAD_BASE_CURRENT_N05_CLEAR","INDEPENDENT_HEAD_OR_BASE_DRIFT_N05",["PLAN-S5-13","PLAN-S31-06"],"Frescor do snapshot e frescor de review sao cumulativos.","Qualquer deriva invalida recibo anterior.","Avanco nativo de fila exige prova propria."],
+ [6,"stage audit","Uma avaliacao PRE_PROD distingue auditoria assistida da independente e nao aceita mistura de modalidades ou identidade do autor como revisor.","Fornecer auditoria de modalidade errada ou revisor igual ao autor nao satisfaz N06.","revisor elegivel separado do autor","recibo controlado da modalidade PRE_PROD","ASSISTED_MODE_PREDICATE_N06_CLEAR","MIXED_MODE_OR_SELF_REVIEW_N06",["PLAN-S3-05","PLAN-S3-09"],"Modalidade de auditoria nao autoriza ativacao.","Troca de identidade ou modalidade invalida parecer.","Recibo controlado nao e review real nem certificacao."],
+ [7,"runner termination","O estado de sessao concluida nao e certificado; cancelamento ou interrupcao do runner adiciona N07 sem promover o estado da missao.","Runner cancelado ou interrompido deve registrar N07, mesmo se as outras evidencias estiverem presentes.","controlador de sessao","estado controlado do runner","COMPLETED_RUNNER_N07_CLEAR","CANCELLED_INTERRUPTED_RUNNER_N07",["PLAN-S3-03","PLAN-S3-10"],"Termino do runner nao encerra o contrato.","Interrupcao exige retomada do checkpoint.","Sem prova de retomada autonoma neste teste."],
+ [8,"retry counter","O contador de tentativas sem delta precisa ser inteiro e inferior a dois para nao acionar o limiar N08; o supervisor rejeita valores malformados.","Contador dois, tres ou textual nao deve passar pelo predicado de antiestagnacao.","controlador sob RCA","contador de tentativas controlado","INTEGER_BELOW_THRESHOLD_N08_CLEAR","RETRY_THRESHOLD_OR_TYPE_N08",["PLAN-S3-08","PLAN-S3-07"],"Heartbeat nao substitui delta causal.","Atingir limiar exige investigacao causal.","Nao prova medicao real de delta."],
+ [9,"lease conflict","A ausencia de conflito declarado permite apenas diagnostico; conflito de lease exige N09, sem afirmar exclusao mutua real.","Declarar conflito de lease no mesmo HEAD deve bloquear a decisao diagnostica.","controlador de concorrencia","flag de lease controlada","NO_DECLARED_CONFLICT_N09_CLEAR","DECLARED_CONFLICT_N09",["PLAN-S3-04","PLAN-S5-09"],"Conflito e limiar de retry sao controles distintos.","Conflito requer reconciliacao de execucao.","Lease atomico e escrita concorrente reais permanecem sem prova."],
+ [10,"owner cancellation","O estado ACTIVE nao e cancelado por encerramento local; um contrato CANCELLED_BY_OWNER com recibo offline continua sem autoridade autenticada.","Recibo autodeclarado de cancelamento nao pode dispensar verificacao da decisao do titular.","titular da missao","ACTIVE e contrafactual de cancelamento","ACTIVE_NO_CANCELLATION_N10_CLEAR","UNVERIFIED_OWNER_CANCEL_N10",["PLAN-S3-03","PLAN-S3-10"],"Cancelamento nao equivale a CERTIFIED.","Sem decisao verificavel nao ha encerramento.","Autorizacao real do titular nao e simulada."],
+ [11,"tool availability","Ferramenta indisponivel ou publicador malformado produz N11; a ausencia desses erros no vetor controlado nao constitui autorizacao.","Erro de acesso declarado ou publisher nulo deve ser bloqueado pelo avaliador.","controlador read-only","disponibilidade e tipo de evidencia","AVAILABLE_WELL_TYPED_N11_CLEAR","UNAVAILABLE_OR_NULL_PUBLISHER_N11",["PLAN-S3-10","PLAN-S5-16"],"Indisponibilidade tecnica e identidade de publicador sao distintos.","Perda de acesso exige nova verificacao.","Nao afirma que todas falhas HTTP reais foram executadas."],
+ [12,"review freshness","Review declarada APPROVED deve referir-se ao HEAD exato; recibo assinado para outro commit provoca N12 mesmo com estado textual aprovado.","Trocar apenas o HEAD da review ou o HEAD do parecer controlado invalida o predicado.","revisor elegivel e API de reviews","review e auditoria controladas no snapshot","CURRENT_REVIEW_AND_AUDIT_N12_CLEAR","STALE_REVIEW_OR_AUDIT_N12",["PLAN-S5-06","PLAN-S5-18"],"Frescor do parecer e autorizacao sao cumulativos.","Novo commit exige nova review.","Nenhuma review ficticia e publicada."],
+ [13,"group context","O modelo diagnostico exige evento reconhecido, SHA do grupo ativo, base e PR unica; origem nao verificada do publicador produz N13.","Grupo com outra PR, base diversa, evento desconhecido ou origem nao verificada nao satisfaz contexto.","GitHub e publicador confiavel","contexto de grupo controlado","VALID_GROUP_SHAPE_N13_CLEAR","AMBIGUOUS_GROUP_ORIGIN_N13",["PLAN-S31-06","PLAN-S5-17"],"Contexto de grupo nao substitui status novo.","Remocao ou troca de grupo invalida evidencia.","Nao prova fila real ou ID de App instalado."],
+ [14,"dependency exception","A autorizacao da dependencia 690 nao se estende a outra PR de governanca pelo simples fato de ser governanca; o numero deve integrar a lista protegida.","Trocar a PR para outra nao autorizada produz N02, mesmo no mesmo repositorio.","titular e contrato protegido","lista real de dependencias","LISTED_DEPENDENCY_N02_CLEAR","UNLISTED_GOVERNANCE_DEPENDENCY_N02",["PLAN-S3-03","PLAN-S5-03"],"Excecao filha nao e allowlist aberta.","Alteracao da lista exige revisao protegida.","Nao cria ou mescla nova PR de governanca."],
+ [15,"publisher outage","No modelo diagnostico, publicador declarado indisponivel produz N15 e nunca elegibilidade, mesmo com formato correto de status.","Manter status textual success e marcar publicador indisponivel deve gerar N15.","publicador confiavel e operador autorizado","disponibilidade controlada do publicador","AVAILABLE_PUBLISHER_N15_CLEAR","UNAVAILABLE_PUBLISHER_N15",["PLAN-S6-03","PLAN-S5-17"],"Recuperacao nao autoriza merge nem bypass.","Indisponibilidade exige nova execucao confiavel.","Recuperacao de App e ruleset reais requer ensaio externo."],
+ [16,"group status","Status de grupo declarado precisa ter success no SHA candidato e origem verificada para nao acionar o predicado N16 de frescor; N16 de desativacao permanece obrigatorio.","Status antigo, ausente ou pending nao satisfaz a decisao de grupo, ainda que outros checks sejam verdes.","publicador confiavel e GitHub","SHA de grupo controlado e status declarado","CURRENT_GROUP_STATUS_PREDICATE_ONLY","STALE_OR_PENDING_GROUP_STATUS_N16",["PLAN-S31-04","PLAN-S31-05"],"Admissao e decisao de grupo sao diferentes.","Novo grupo invalida status anterior.","Nenhum App ou status real e publicado neste teste."],
+ [17,"authorization revocation","A review e a autorizacao especifica sao cumulativas: mesmo com review APPROVED controlada, revogacao, falta de autorizacao ou review ausente produz N17.","Manter a review e revogar exclusivamente a autorizacao, ou manter autorizacao e invalidar a review, deve acionar N17.","titular e revisor elegivel","review e autorizacao controladas no mesmo snapshot","REVIEW_AUTH_PREDICATE_N17_CLEAR","REVOKED_OR_MISSING_REVIEW_AUTH_N17",["PLAN-S31-07","EMENDA-N17-C"],"Aprovacao nao restaura autorizacao revogada.","Revogacao invalida decisao anterior.","N17(c), veto nativo e corrida pos-status exigem prova real separada."]
+].map(([n,topic,interpretation,counterexample,actor,event,positive,negative,clauses,interaction,revoke,external])=>
+ Object.freeze({n,topic,interpretation,counterexample,actor,event,positive,negative,clauses,interaction,revoke,external}));
+const s5Id=d=>"PLAN-S5-"+String(d.n+1).padStart(2,"0");
+function s5Claim(d,snapshot,origin){
+  const id=s5Id(d),{head,base}=snapshot;
+  const sources=readP0690ProtectedSources(base);
+  const inventory=inventoryProtectedSemanticLines(sources.semanticSources);
+  const rule=buildSevenAxisSemanticBacklog(inventory).normative_rules.find(x=>x.rule_id===id);
+  assert.ok(rule&&rule.source_links.length===1);
+  const source=inventory.lines.find(x=>x.id===rule.source_links[0]);
+  assert.equal(source.path,S3_01_PLAN);assert.equal(source.line,70+d.n);assert.equal(source.blob,origin.source.blob);
+  assert.ok(source.text.includes("N"+String(d.n).padStart(2,"0")+":"));
+  const ref=source.path+":"+source.line+"@"+source.blob;
+  return {id,rule_id:id,head,base,source_links:[source.id],source_blob:source.blob,
+    interpretation:d.interpretation,counterexample:d.counterexample,axes:{
+      authority:{actor:d.actor,source:ref},antecedent:{event:d.event,source:ref},
+      outcomes:{positive:{decision:d.positive,source:ref},negative:{decision:d.negative,source:ref}},
+      interactions:{clauses:d.clauses,counterexample:d.interaction},
+      live:{source:"Git/API do snapshot protegido e execucao do supervisor candidato sobre contrafactuais controlados; nao e enforcement LIVE",url:"https://github.com/"+S3_01_REPO+"/pull/690",head},
+      revocation:{trigger:d.revoke,source:ref},boundary:{phase:"BUILD diagnostico PRE_PROD",external:d.external}
+    }};
+}
+function s5ControlledEvidence(snapshot,origin){
+  const e=s3BatchEvidence(snapshot,origin);
+  // Explicitly controlled vectors, not native GitHub check/review receipts.
+  const report="CONTROLLED DIAGNOSTIC TEST ONLY. Not an actual review, authorization, check, merge or release receipt. ".repeat(5);
+  const review={state:"APPROVED",head:snapshot.head,login:"Edivan5002",id:"controlled-review-only"};
+  const owner_authorization={verified:true,head:snapshot.head,base:snapshot.base,review_id:review.id,revoked:false};
+  const assisted_audit={verified_pass:true,modality:"ASSISTED_PRE_PROD",head:snapshot.head,base:snapshot.base,review_id:review.id,
+    author:snapshot.author,reviewer:"Edivan5002",contradiction_completed:true,authorship_independent:false,
+    report,report_sha256:createHash("sha256").update(report).digest("hex")};
+  const checks=origin.contract.requirements.required_checks.map((name,i)=>({name,sha:snapshot.head,status:"completed",conclusion:"success",run_id:"controlled-"+i}));
+  return {...e,review,owner_authorization,assisted_audit,checks,publisher:{available:true},tooling:"available"};
+}
+function s5Run(d,polarity,snapshot,origin){
+  const c=origin.contract,e=s5ControlledEvidence(snapshot,origin),pos=polarity==="POSITIVE";
+  const evalCase=(ev=e,contract=c)=>{const r=s3Evaluate(contract,ev);s3NoAuthority(r);return r;};
+  const contains=(r,code,detail)=>r.issues.some(i=>i.code===code&&(!detail||i.detail.includes(detail)));
+  const requireIssue=(r,code,detail)=>assert.ok(contains(r,code,detail),"missing "+code+" "+(detail||""));
+  const forbidIssue=(r,code,detail)=>assert.equal(contains(r,code,detail),false,"unexpected "+code+" "+(detail||""));
+  // Controlled group uses a known object ID, never an assertion of a real group.
+  const group={...e,event:"merge_group",candidate_sha:snapshot.base,
+    merge_group:{state:"active",sha:snapshot.base,base:snapshot.base,prs:[690]},
+    checks:e.checks.map(x=>({...x,sha:snapshot.base})),
+    publisher:{available:true,sha:snapshot.base,state:"success",verified_origin:true}};
+  const base=evalCase();requireIssue(base,"N16","activation_authorized=false");
+  switch(d.n){
+    case 1:
+      if(pos){assert.equal(c.state,"ACTIVE");s3NoAuthority(evalCase({...e,report:"DONE"}));}
+      else {let r=evalCase(e,{...c,state:"CERTIFIED",certification_receipt:{merged:true,merge_sha:snapshot.base,main_readback:false}});requireIssue(r,"N01","without both proofs");}
+      break;
+    case 2:
+      if(pos)forbidIssue(base,"N02");
+      else{requireIssue(evalCase({...e,target_branch:"other"}),"N02","unexpected target branch");requireIssue(evalCase({...e,repo:"other/repo"}),"N02","repository outside");}
+      break;
+    case 3:
+      if(pos)forbidIssue(base,"N03");
+      else {requireIssue(evalCase({...e,plan_blob:snapshot.head}),"N03");requireIssue(evalCase({...e,contract_source:"PR-candidate"}),"N03");}
+      break;
+    case 4:
+      if(pos)forbidIssue(base,"N04");
+      else for(const checks of [[],[...e.checks,e.checks[0]],e.checks.map((x,i)=>i?x:{...x,sha:snapshot.base}),...["neutral","skipped"].map(conclusion=>e.checks.map((x,i)=>i?x:{...x,conclusion}))])requireIssue(evalCase({...e,checks}),"N04");
+      break;
+    case 5:
+      if(pos)forbidIssue(base,"N05");
+      else{requireIssue(evalCase({...e,live_base:S3_01_BOOTSTRAP}),"N05","base advanced");requireIssue(evalCase({...e,live_head:snapshot.base}),"N05","head drift");}
+      break;
+    case 6:
+      if(pos)forbidIssue(base,"N06");
+      else{requireIssue(evalCase({...e,independent_audit:{}}),"N06","missing or mixed");requireIssue(evalCase({...e,reviewer:e.author}),"N06","same identity");}
+      break;
+    case 7:
+      if(pos)forbidIssue(base,"N07");
+      else for(const runner_status of ["cancelled","interrupted"])requireIssue(evalCase({...e,runner_status}),"N07");
+      break;
+    case 8:
+      if(pos)for(const attempts_without_delta of [0,1])forbidIssue(evalCase({...e,attempts_without_delta}),"N08");
+      else for(const attempts_without_delta of [2,3,"2"])requireIssue(evalCase({...e,attempts_without_delta}),"N08");
+      break;
+    case 9:
+      if(pos)forbidIssue(base,"N09");
+      else requireIssue(evalCase({...e,lock_conflict:true}),"N09","concurrent lease");
+      break;
+    case 10:
+      if(pos){assert.equal(c.state,"ACTIVE");forbidIssue(base,"N10");}
+      else{let r=evalCase(e,{...c,state:"CANCELLED_BY_OWNER",cancellation_receipt:{verified:true}});requireIssue(r,"N10","offline receipt");assert.equal(r.state,"BLOCKED_EXTERNAL");}
+      break;
+    case 11:
+      if(pos)forbidIssue(base,"N11");
+      else{requireIssue(evalCase({...e,tooling:"unavailable"}),"N11","tool/API unavailable");requireIssue(evalCase({...e,publisher:null}),"N11","publisher evidence malformed");}
+      break;
+    case 12:
+      if(pos)forbidIssue(base,"N12");
+      else{requireIssue(evalCase({...e,review:{...e.review,head:snapshot.base}}),"N12","different head");requireIssue(evalCase({...e,assisted_audit:{...e.assisted_audit,head:snapshot.base}}),"N12","audit HEAD/base stale");}
+      break;
+    case 13:
+      if(pos)forbidIssue(evalCase(group),"N13");
+      else{requireIssue(evalCase({...group,merge_group:{...group.merge_group,prs:[690,679]}}),"N13","unique PR");requireIssue(evalCase({...group,merge_group:{...group.merge_group,base:S3_01_BOOTSTRAP}}),"N13","group base");requireIssue(evalCase({...group,publisher:{...group.publisher,verified_origin:false}}),"N13","publisher integration");requireIssue(evalCase({...e,event:"unknown"}),"N13","unrecognized event");}
+      break;
+    case 14:
+      if(pos){assert.ok(c.allowed_dependencies.includes(690));forbidIssue(base,"N02");}
+      else requireIssue(evalCase({...e,pr:999999}),"N02","outside protected mission");
+      break;
+    case 15:
+      if(pos)forbidIssue(evalCase(group),"N15");
+      else requireIssue(evalCase({...group,publisher:{...group.publisher,available:false}}),"N15","trusted publisher unavailable");
+      break;
+    case 16:
+      if(pos)forbidIssue(evalCase(group),"N16","fresh GitHub App group status absent");
+      else{requireIssue(evalCase({...group,publisher:{...group.publisher,sha:snapshot.head}}),"N16","fresh GitHub App group status absent");requireIssue(evalCase({...group,publisher:{...group.publisher,state:"pending"}}),"N16","fresh GitHub App group status absent");}
+      break;
+    case 17:
+      if(pos)forbidIssue(base,"N17");
+      else{requireIssue(evalCase({...e,owner_authorization:{...e.owner_authorization,revoked:true}}),"N17","authorization stale or revoked");requireIssue(evalCase({...e,owner_authorization:null}),"N17","authorization unverified");requireIssue(evalCase({...e,review:{...e.review,state:"DISMISSED"}}),"N17","review absent/revoked/not approved");}
+      break;
+    default:throw Error("unknown N predicate");
+  }
+  return pos?d.positive:d.negative;
+}
+const s5TestName=(d,p)=>"P0 MATERIAL "+s5Id(d)+" "+p+" "+d.topic+" diagnostic";
+if(["POSITIVE","NEGATIVE"].includes(process.env.CONTAOS_MATERIAL_S3_01)){
+  const polarity=process.env.CONTAOS_MATERIAL_S3_01;
+  let contextPromise;
+  for(const d of S5_BATCH_3)test(s5TestName(d,polarity),async()=>{
+    contextPromise??=s3BatchProducerContext(polarity);
+    const {snapshot,origin,...receipt}=await contextPromise;
+    const claim=s5Claim(d,snapshot,origin);
+    const observed=s5Run(d,polarity,snapshot,origin);
+    const expected=polarity==="POSITIVE"?d.positive:d.negative;
+    assert.equal(observed,expected);
+    assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_SEMANTIC_CLAIM_V1 "+JSON.stringify(claim));
+    console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+      schema:"contaos.semantic-witness.v1",record_id:claim.id,claim_sha256:semanticClaimSha256(claim),polarity,...receipt,
+      release_stage:"PRE_PROD",test_name:s5TestName(d,polarity),expected,observed
+    }));
+  });
+}
+async function s5AuthenticateBatch3(){
+  assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request_review");
+  const snapshot=await s3Snapshot(),{head,base}=snapshot;
+  const origin=await s3ProtectedContract(base,head);
+  const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
+  assert.equal(listing.total_count,listing.workflow_runs.length);
+  const provider=await createSemanticGithubEvidenceProvider({head,base});
+  const claims=S5_BATCH_3.map(d=>s5Claim(d,snapshot,origin));
+  const receipts=new Map(claims.map(c=>[c.id,{}]));
+  for(const polarity of ["POSITIVE","NEGATIVE"]){
+    const producer=S3_01_PRODUCERS[polarity];
+    const candidates=listing.workflow_runs.filter(r=>r.event==="pull_request"&&r.head_sha===head&&r.status==="completed"&&r.conclusion==="success"&&
+      r.path===producer.workflow&&r.pull_requests.some(p=>p.number===690&&p.head.sha===head&&p.base.sha===base)).sort((a,b)=>b.id-a.id);
+    for(const run of candidates){
+      const jobs=await s3Api("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs?per_page=100");
+      assert.equal(jobs.total_count,jobs.jobs.length);
+      for(const job of jobs.jobs.filter(j=>j.name===producer.job&&j.conclusion==="success"&&j.steps.some(s=>s.name===producer.step&&s.conclusion==="success"))){
+        const raw=await s3Api("/actions/jobs/"+job.id+"/logs",true);
+        const markers=raw.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"").replace(/\x1b\[[0-9;]*m/g,"").trim().replace(/^# /,""))
+          .filter(x=>x.startsWith("CONTAOS_SEMANTIC_WITNESS_V1 ")).map(x=>JSON.parse(x.slice("CONTAOS_SEMANTIC_WITNESS_V1 ".length)));
+        const log_sha256=createHash("sha256").update(raw).digest("hex");
+        for(const claim of claims){
+          if(receipts.get(claim.id)[polarity])continue;
+          const hits=markers.filter(x=>x.record_id===claim.id&&x.polarity===polarity);
+          if(hits.length!==1)continue;
+          const w={...hits[0],run_url:"https://github.com/"+S3_01_REPO+"/actions/runs/"+run.id,log_sha256};
+          if(await provider.authenticateWitness(w,head,claim.id,polarity,{base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256:semanticClaimSha256(claim)}))receipts.get(claim.id)[polarity]=w;
+        }
+      }
+    }
+  }
+  const rows=claims.map(claim=>{
+    const {POSITIVE:witness,NEGATIVE:negative_witness}=receipts.get(claim.id);
+    assert.ok(witness&&negative_witness,"missing authenticated witness "+claim.id);
+    assert.notEqual(witness.run_id,negative_witness.run_id);return {...claim,witness,negative_witness};
+  });
+  assert.equal(await provider.readback(),true);assert.deepEqual(await s3Snapshot(),snapshot);
+  for(const row of rows)console.log("CONTAOS_SEMANTIC_BATCH3_AUTHENTICATED_V1 "+JSON.stringify({
+    ...row,scope:"PARTIAL_BUILD_DIAGNOSTIC",semantic_completeness:"INCONCLUSIVE",release:"NO_GO"}));
+  assert.equal(rows.length,17);
+}
+if(process.env.CONTAOS_MATERIAL_S3_01==="AUTHENTICATE"){
+  test("P0 MATERIAL PLAN-S5-BATCH-3 authenticate seventeen pairs",s5AuthenticateBatch3);
+}
