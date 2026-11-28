@@ -3845,3 +3845,28 @@ test("P0 SEMANTIC LIVE assisted native review binds full corpus digest",async()=
     state:"CHANGES_REQUESTED",submitted_at:"2026-11-28T13:05:00Z"});
   await assert.rejects(createSemanticGithubEvidenceProvider(x.options),/SEMANTIC_LIVE_NATIVE_VETO/);
 });
+
+
+// PLAN #868: live bootstrap RED, not a semantic receipt or activation proof.
+test("P0 PLAN-S3-01 bootstrap: protected base must supply active mission contract", () => {
+  if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !process.env.GITHUB_EVENT_PATH) return;
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+  if (event.number !== 690 && event.pull_request?.number !== 690) return;
+  const base = event.pull_request.base.sha;
+  const head = event.pull_request.head.sha;
+  assert.match(base, /^[a-f0-9]{40}$/);
+  assert.match(head, /^[a-f0-9]{40}$/);
+  const path = "docs/frontend/governanca/MISSAO_ATIVA_4_1.json";
+  const read = (ref) => spawnSync("git", ["show", ref + ":" + path], { encoding: "utf8" });
+  const candidate = read(head);
+  assert.equal(candidate.status, 0, "BOOTSTRAP_CANDIDATE_CONTROL");
+  assert.equal(JSON.parse(candidate.stdout).activation_authorized, false);
+  const protectedContract = read(base);
+  assert.equal(protectedContract.status, 0, "P0 BOOTSTRAP_PROTECTED_CONTRACT_MISSING: " + base);
+  const contract = JSON.parse(protectedContract.stdout);
+  assert.equal(contract.schema, "contaos.mission.v1");
+  assert.equal(contract.mission_id, "P0-AUD-UNIVERSAL-001");
+  assert.equal(contract.repo, "contaos999999/contaos-hml-control");
+  assert.equal(contract.activation_authorized, false);
+  assert.equal(contract.state, "ACTIVE");
+});
