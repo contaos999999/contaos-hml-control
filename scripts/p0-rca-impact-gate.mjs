@@ -1092,8 +1092,8 @@ FULL_PROTOCOL_CASES.push(...[
 // still NO-GO. Binding is reviewed in PR #690, not independently approved.
 const FULL_PROTOCOL_GIT_BLOB="5e316c07aab789fefb687cc12ca42149dc58f881";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
-  python:"33462488ae65e51db73aef5d14c72cec7e6fa894",
-  rca:"8cc430a8a5025a9ba7ef55722b9143b8b5e2174b",
+  python:"f32d64c189f00ed76bbcbd067216d9fc2c8a3875",
+  rca:"9ff0858a950077e1fae7d8b796b6ee5919c4531d",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic
@@ -1618,6 +1618,633 @@ export function inventoryProtectedSemanticLines(sources){
     inventory_verified:issues.length===0,
     semantic_completeness:"INCONCLUSIVE",release:"NO_GO"};
 }
+
+// Source and sentence integrity is one component of a material proof. This
+// producer deliberately emits no normative classifications or LIVE receipts.
+export function createProtectedSemanticSpanProducer({head,base}={}){
+  if(!validSha(base)||git("rev-parse","origin/main")!==base)
+    throw Error("protected base is missing or stale");
+  if(!validSha(head)||git("rev-parse","HEAD")!==head||!sourceAncestor(base,head))
+    throw Error("protected corpus checkout differs from the requested snapshot");
+  const {semanticSources}=readP0690ProtectedSources(base);
+  const inventory=inventoryProtectedSemanticLines(semanticSources);
+  const backlog=buildSevenAxisSemanticBacklog(inventory);
+  const sentences=inventorySemanticSentenceCandidates(inventory);
+  if(!inventory.inventory_verified||!backlog.worklist_verified||
+     !sentences.partition_verified||inventory.lines.length!==118||
+     backlog.normative_rules.length!==137||sentences.candidates.length!==381)
+    throw Error("protected corpus unavailable");
+
+  const sources=new Map(inventory.lines.map(source=>[source.id,source]));
+  const spans=new Map(sentences.candidates.map(span=>[span.id,span]));
+  const dependencies=new Map(inventory.lines.map(source=>[source.id,{rules:[],sentences:[]}]));
+  for(const rule of backlog.normative_rules)
+    for(const id of rule.source_links)dependencies.get(id).rules.push(rule.rule_id);
+  for(const span of spans.values())dependencies.get(span.source_id).sentences.push(span.id);
+
+  const digest=text=>createHash("sha256").update(text).digest("hex");
+  const sameIds=(actual,expected)=>Array.isArray(actual)&&actual.length===expected.length&&
+    new Set(actual).size===actual.length&&expected.every(id=>actual.includes(id));
+  const check=row=>{
+    if(row.positive_witness!==null||row.negative_witness!==null)return "witness";
+    const span=spans.get(row.id);
+    const source=sources.get(span?.source_id??row.id);
+    const kind=span?"SENTENCE":"SOURCE";
+    if(!source||row.kind!==kind)return "identity";
+    const {path,line,blob,text_sha256,id:source_id}=source;
+    if(!isDeepStrictEqual(row.anchors,[{source_id,path,line,blob,text_sha256}]))return "anchor";
+    if(span&&(row.start!==span.start||row.end!==span.end))return "sentence span";
+    const bytes=span?source.text.slice(span.start,span.end):source.text;
+    const hash=span?.text_sha256??text_sha256;
+    if(row.exact_text!==bytes||row.text_sha256!==hash||digest(bytes)!==hash)return "bytes";
+    const reverse=dependencies.get(source_id);
+    const expected=span?reverse.rules:[...reverse.rules,...reverse.sentences];
+    if(!sameIds(row.dependencies,expected))return "coverage";
+    return null;
+  };
+
+  return {execute(rows){
+    if(!Array.isArray(rows))throw Error("missing protected span records");
+    const ids=new Set();
+    const results=[];
+    for(const row of rows){
+      if(!row||typeof row.id!=="string")throw Error("missing protected span identity");
+      if(ids.has(row.id))throw Error("duplicate protected span: "+row.id);
+      ids.add(row.id);
+      const rejection=check(row);
+      if(rejection)throw Error(rejection+" mismatch: "+row.id);
+      // Remove a required coverage edge for a source. For a sentence, shift
+      // only the start while retaining its id, source and original hash.
+      const source=row.kind==="SOURCE";
+      const mutant=source?{...row,dependencies:row.dependencies.slice(1)}:{...row,start:row.start+1};
+      const expected=source?"coverage":"sentence span";
+      const observed=check(mutant);
+      if(observed!==expected)throw Error("counterproof did not discriminate: "+row.id);
+      const {anchors,dependencies:links,kind,id,text_sha256}=row;
+      results.push({id,kind,claim_sha256:semanticClaimSha256({
+        id,kind,head,base,anchors,links,text_sha256,
+        ...(source?{}:{start:row.start,end:row.end}),
+      }),positive:true,negative:true,counterproof:observed});
+    }
+    if(results.length!==sources.size+spans.size)throw Error("missing protected span records");
+    results.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    return {
+      schema:"contaos.protected-span-producer.v1",head,base,
+      scope:"SOURCE_AND_SENTENCE_INTEGRITY_ONLY",
+      records:{SOURCE:sources.size,SENTENCE:spans.size},
+      probes:{positive:results.length,negative:results.length},results,
+      authenticated_witnesses:0,semantic_completeness:"INCONCLUSIVE",release:"NO_GO",
+    };
+  }};
+}
+
+function compileMaterialProjection(row){
+  const literal=value=>value&&typeof value.predicate==="string"&&
+    /^[a-z][a-z0-9_]*$/.test(value.predicate)&&typeof value.value==="boolean";
+  const guard=row?.antecedent_projection;
+  const requirements=row?.required_consequence_projections;
+  if(!hasText(row?.id)||!literal(guard)||!Array.isArray(requirements)||
+     !requirements.length||!requirements.every(literal)||
+     new Set(requirements.map(term=>term.predicate)).size!==requirements.length)
+    throw Error("invalid semantic rule projection");
+  return {id:row.id,guard,requirements};
+}
+
+function composeMaterialProjections(left,right){
+  if(left.id===right.id)throw Error("duplicate semantic rule in pair");
+  const rules=[left,right];
+  const pair_id=left.id+"|"+right.id;
+  const observed=new Map(rules.map(rule=>[rule.guard.predicate,rule.guard.value]));
+  if(observed.get(left.guard.predicate)!==left.guard.value)
+    return {pair_id,shared_applicability:false,shared_compliance:null,
+      opposed_condition:left.guard.predicate,observed_coapplication:null,
+      counterexamples:[],final_decision:null};
+
+  // Requirements restrict compliance, not what a runner can observe.
+  // In particular a revocation may be observed without a native veto.
+  const required=new Map(observed);
+  const conflicts=new Set();
+  for(const rule of rules)for(const {predicate,value} of rule.requirements){
+    if(required.has(predicate)&&required.get(predicate)!==value)conflicts.add(predicate);
+    else required.set(predicate,value);
+  }
+  const inspect=(facts,changed=null)=>{
+    const report=rule=>rule.requirements.filter(({predicate,value})=>
+      facts.has(predicate)&&facts.get(predicate)!==value).map(term=>term.predicate);
+    return {facts:Object.fromEntries(facts),changed,
+      violations:Object.fromEntries(rules.map(rule=>[rule.id,report(rule)]))};
+  };
+  const compliant=conflicts.size===0;
+  const counterexamples=[];
+  if(compliant){
+    const exercised=new Set();
+    for(const rule of rules){
+      const controllable=rule.requirements.find(term=>
+        !observed.has(term.predicate)&&!exercised.has(term.predicate));
+      if(!controllable)continue;
+      const {predicate,value}=controllable;
+      exercised.add(predicate);
+      const counterfactual=new Map(required).set(predicate,!value);
+      counterexamples.push(inspect(counterfactual,predicate));
+    }
+  }else{
+    // Keep the triggering facts intact. If they already demonstrate a breach,
+    // preserve it. Otherwise record both contradictory regulated obligations.
+    const scenario=inspect(observed);
+    if(Object.values(scenario.violations).some(terms=>terms.length))counterexamples.push(scenario);
+  }
+  return {pair_id,shared_applicability:true,shared_compliance:compliant,
+    contradictory_requirements:[...conflicts].sort(),
+    observed_coapplication:inspect(compliant?required:observed),counterexamples,
+    final_decision:null};
+}
+
+/** A model can show counterexamples without establishing authenticated facts. */
+export function composeProtectedSemanticProjection(left,right){
+  return composeMaterialProjections(compileMaterialProjection(left),compileMaterialProjection(right));
+}
+
+export function evaluateProtectedSemanticProjectionCorpus(base,projections){
+  const {semanticSources}=readP0690ProtectedSources(base);
+  const inventory=inventoryProtectedSemanticLines(semanticSources);
+  const backlog=buildSevenAxisSemanticBacklog(inventory);
+  if(!inventory.inventory_verified||!backlog.worklist_verified||
+     !Array.isArray(projections)||backlog.normative_rules.length!==137||
+     projections.length!==backlog.normative_rules.length)
+    throw Error("protected semantic projection coverage incomplete");
+  const canonical=new Map(backlog.normative_rules.map(rule=>[rule.rule_id,rule]));
+  const sources=new Map(inventory.lines.map(({id,path,line,blob,text_sha256})=>
+    [id,{source_id:id,path,line,blob,text_sha256}]));
+  const definitions=new Map();
+  for(const row of projections){
+    const definition=compileMaterialProjection(row);
+    const source=canonical.get(row.id);
+    if(!source||definitions.has(row.id)||
+       !isDeepStrictEqual(row.source_anchors,source.source_links.map(id=>sources.get(id))))
+      throw Error("duplicate, unknown or unanchored semantic projection: "+row.id);
+    definitions.set(row.id,definition);
+  }
+  const ordered=[...canonical.keys()].map(id=>definitions.get(id));
+  const results=[];
+  for(const [i,left] of ordered.entries())
+    for(let j=i+1;j<ordered.length;j++)results.push(composeMaterialProjections(left,ordered[j]));
+  return {schema:"contaos.semantic-projections.v1",base,rules:ordered.length,
+    projected_pairs:results.length,
+    contradictory_requirements:results.filter(row=>row.shared_compliance===false).length,
+    counterexamples:results.reduce((n,row)=>n+row.counterexamples.length,0),
+    final_adjudications:0,authenticated_witnesses:0,release:"NO_GO",results};
+}
+
+/** Executable, model-bounded homologation. The facts here are supplied to a
+ * formal projection, not observations of the live publisher or merge queue.
+ * A successful check is never an authenticated semantic witness. */
+export function assessHomologationPair(leftRow,rightRow){
+  const left=compileMaterialProjection(leftRow),right=compileMaterialProjection(rightRow);
+  if(left.id===right.id)throw Error("duplicate homologation rule");
+  const rules=[left,right],pair_id=left.id+"|"+right.id;
+  const guards=rules.map(r=>r.guard);
+  const clauses=rules.flatMap(r=>[r.guard,...r.requirements]);
+  const variables=[...new Set(clauses.map(x=>x.predicate))].sort();
+  // Compute the permitted values independently of the existing composer.
+  const allowed=(terms,predicate)=>[false,true].filter(value=>terms.every(t=>t.predicate!==predicate||t.value===value));
+  const assignment=terms=>Object.fromEntries(variables.map(p=>[p,allowed(terms,p)[0]??false]));
+  const inspect=facts=>({active:rules.filter(r=>facts[r.guard.predicate]===r.guard.value).map(r=>r.id),
+    violations:Object.fromEntries(rules.map(r=>[r.id,facts[r.guard.predicate]===r.guard.value?
+      r.requirements.filter(t=>facts[t.predicate]!==t.value).map(t=>t.predicate):[]]))});
+  const hasViolation=r=>Object.values(r.violations).some(v=>v.length>0);
+  const ensure=(condition,reason)=>{if(!condition)throw Error("homologation pair "+pair_id+": "+reason);};
+  const guardConflicts=variables.filter(p=>allowed(guards,p).length===0);
+  const conflicting=variables.filter(p=>allowed(clauses,p).length===0);
+  const shared=[...new Set([left.guard,...left.requirements].map(t=>t.predicate))]
+    .filter(p=>[right.guard,...right.requirements].some(t=>t.predicate===p)).sort();
+  const baseline=composeMaterialProjections(left,right);
+  ensure(baseline.shared_applicability===(guardConflicts.length===0),"independent applicability check disagrees");
+  let assessment,positive,negative;
+  if(guardConflicts.length){
+    // Demonstrate each guard separately and impossibility of joint activation.
+    const contexts=rules.map(r=>{const facts=assignment([r.guard]);const result=inspect(facts);
+      ensure(result.active.length===1&&result.active[0]===r.id,"separate guard not witnessed");return {facts,...result};});
+    const probes=guardConflicts.flatMap(predicate=>[false,true].map(value=>{
+      const facts={...assignment([]),[predicate]:value},result=inspect(facts);
+      ensure(result.active.length!==2,"opposite guards jointly active");return {changed:predicate,value,facts,...result};}));
+    assessment="MODEL_GUARDS_SEPARATED";
+    positive={passed:true,assertion:"each antecedent is independently reachable",contexts};
+    negative={passed:true,assertion:"neither Boolean value makes opposite guards jointly true",probes};
+  }else if(conflicting.length){
+    ensure(baseline.shared_compliance===false,"independent conflict check disagrees");
+    const facts=assignment(guards),result=inspect(facts);
+    ensure(result.active.length===2&&hasViolation(result),"conflict not observed in common context");
+    const probes=conflicting.flatMap(predicate=>allowed(guards,predicate).map(value=>{
+      const changed={...facts,[predicate]:value},r=inspect(changed);
+      ensure(r.active.length===2&&Object.values(r.violations).some(v=>v.includes(predicate)),"conflict escapes an admissible assignment");
+      return {changed:predicate,value,facts:changed,...r};}));
+    assessment="MODEL_CONFLICT";
+    positive={passed:true,assertion:"shared applicability with incompatible constraints",facts,...result};
+    negative={passed:true,assertion:"every guard-admissible value of each contradictory predicate violates an obligation",probes};
+  }else{
+    ensure(baseline.shared_compliance===true,"independent compliance check disagrees");
+    const facts=assignment(clauses),result=inspect(facts);
+    ensure(result.active.length===2&&!hasViolation(result),"compliant vector rejected");
+    const controllable=variables.filter(p=>!guards.some(t=>t.predicate===p)&&rules.some(r=>r.requirements.some(t=>t.predicate===p)));
+    const probes=controllable.map(predicate=>{
+      const changed={...facts,[predicate]:!facts[predicate]},r=inspect(changed);
+      const expected=rules.filter(rule=>rule.requirements.some(t=>t.predicate===predicate)).map(rule=>rule.id);
+      ensure(r.active.length===2&&expected.every(id=>r.violations[id].includes(predicate))&&
+        rules.every(rule=>r.violations[rule.id].length===(expected.includes(rule.id)?1:0)),"mutated consequence not distinguished");
+      return {changed:predicate,value:changed[predicate],facts:changed,...r};});
+    // If all effects are fixed by guards, prove why no independent effect
+    // mutation is applicable: changing that value exits at least one guard.
+    if(!probes.length)for(const predicate of variables.filter(p=>rules.some(r=>r.requirements.some(t=>t.predicate===p)))){
+      const changed={...facts,[predicate]:!facts[predicate]},r=inspect(changed);
+      ensure(r.active.length<2,"guard-bound effect independently mutable");
+      probes.push({changed:predicate,value:changed[predicate],facts:changed,...r,guard_exit:true});
+    }
+    assessment=shared.length?"MODEL_COUPLED":"MODEL_NO_DIRECT_LINK";
+    positive={passed:true,assertion:"shared context satisfies all projected constraints",facts,...result};
+    negative={passed:true,assertion:"every independently mutable effect is rejected; guard-fixed effects leave applicability",probes};
+  }
+  ensure(negative.probes.length>0,"no counterfactual executed");
+  return {pair_id,assessment,shared_predicates:shared,guard_conflicts:guardConflicts,
+    conflicting_predicates:conflicting,positive,negative,final_decision:null};
+}
+
+/** Reconcile all pair identities with the protected inventory, evaluate the
+ * projections, and attach a graph path only as a review lead. Lack of a path
+ * is not a NONINTERACTING verdict: the projection can omit real semantics. */
+export function runProtectedHomologationPairCampaign(base,head,projections){
+  if(!validSha(head)||!validSha(base))throw Error("invalid homologation snapshot");
+  const canonical=evaluateProtectedSemanticProjectionCorpus(base,projections);
+  const models=new Map(projections.map(r=>[r.id,r]));
+  const predicates=r=>[...new Set([r.antecedent_projection,...r.required_consequence_projections].map(t=>t.predicate))];
+  const graph=new Map();
+  const link=(a,b,id)=>{if(!graph.has(a))graph.set(a,[]);graph.get(a).push({next:b,rule:id});};
+  for(const r of projections)for(const t of r.required_consequence_projections){
+    // Direction and sign are retained in the model; undirected paths here
+    // are only potential dependency leads, never a proof of precedence.
+    link(r.antecedent_projection.predicate,t.predicate,r.id);
+    link(t.predicate,r.antecedent_projection.predicate,r.id);
+  }
+  const reachCache=new Map();
+  const reach=p=>{
+    if(reachCache.has(p))return reachCache.get(p);
+    const paths=new Map([[p,[]]]),q=[p];
+    for(let i=0;i<q.length;i++)for(const edge of graph.get(q[i])??[]){
+      if(paths.has(edge.next))continue;paths.set(edge.next,[...paths.get(q[i]),{from:q[i],to:edge.next,rule:edge.rule}]);q.push(edge.next);
+    }
+    reachCache.set(p,paths);return paths;
+  };
+  const model_sha256=createHash("sha256").update(semanticCanonicalJson(projections)).digest("hex");
+  const results=canonical.results.map(({pair_id})=>{
+    const [a,b]=pair_id.split("|"),left=models.get(a),right=models.get(b);
+    const result=assessHomologationPair(left,right);
+    let indirect_path=null;
+    if(result.assessment==="MODEL_NO_DIRECT_LINK"){
+      for(const from of predicates(left))for(const to of predicates(right)){
+        const path=reach(from).get(to);
+        if(path?.length&&(!indirect_path||path.length<indirect_path.length))indirect_path=path;
+      }
+      if(indirect_path)result.assessment="MODEL_POTENTIAL_INDIRECT_LINK";
+    }
+    const claim={id:pair_id,head,base,model_sha256,source_anchors:[left.source_anchors,right.source_anchors],
+      assessment:result.assessment,scope:"HML_MODEL_ONLY",indirect_path,final_decision:null};
+    return {...claim,claim_sha256:semanticClaimSha256(claim),
+      ...result,indirect_path,authenticated_witnesses:0};
+  });
+  if(results.length!==9316||new Set(results.map(x=>x.id)).size!==9316||new Set(results.map(x=>x.claim_sha256)).size!==9316)
+    throw Error("homologation pair coverage mismatch");
+  const assessments={};for(const r of results)assessments[r.assessment]=(assessments[r.assessment]??0)+1;
+  return {schema:"contaos.hml-pair-campaign.v1",head,base,model_sha256,scope:"HML_MODEL_ONLY",
+    pairs:results.length,positive_checks:results.filter(r=>r.positive.passed).length,
+    negative_checks:results.filter(r=>r.negative.passed).length,
+    counterfactuals:results.reduce((n,r)=>n+r.negative.probes.length,0),assessments,graph_cache_entries:reachCache.size,
+    authenticated_witnesses:0,final_adjudications:0,semantic_completeness:"INCONCLUSIVE",release:"NO_GO",results};
+}
+
+const MATERIAL_CAMPAIGN_COUNTS=Object.freeze({RULE:137,SENTENCE:381,SOURCE:118,PAIR:9316});
+const MATERIAL_CAMPAIGN_POLICY=Object.freeze({shards:84,max_parallel:8,polarities:["POSITIVE","NEGATIVE"]});
+
+function semanticPairShape(pair,left,right){
+  return ["INTERACTS","NONINTERACTING","CONFLICT"].includes(pair.decision)&&
+    pair.left_rule_id===left&&pair.right_rule_id===right&&
+    typeof pair.pair_rationale==="string"&&pair.pair_rationale.trim().length>=60&&
+    pair.pair_rationale.includes(left)&&pair.pair_rationale.includes(right)&&
+    (pair.decision==="NONINTERACTING"?
+      typeof pair.separation_basis==="string"&&pair.separation_basis.trim().length>=35:
+      Array.isArray(pair.conflict_conditions)&&pair.conflict_conditions.length>0&&
+      pair.conflict_conditions.every(x=>typeof x==="string"&&x.trim().length>=15));
+}
+
+function materialClaimReady(claim,record){
+  if(claim.interpretation.trim().length<35||claim.counterexample.trim().length<25)return false;
+  const axes=()=>SEMANTIC_AXES.every(axis=>semanticAxisStructurallyComplete(claim.axes,axis))&&
+    claim.axes.live.head===claim.head;
+  switch(record.kind){
+    case "RULE":return claim.rule_id===record.id&&axes();
+    case "SENTENCE":return claim.source_id===record.anchors[0]?.source_id&&
+      claim.text_sha256===record.text_sha256&&
+      (claim.classification==="CONTEXTUAL"||(claim.classification==="NORMATIVE"&&axes()));
+    case "SOURCE":return claim.source_id===record.id&&claim.text_sha256===record.text_sha256&&
+      claim.blob===record.anchors[0]?.blob;
+    case "PAIR":return claim.pair_id===record.id&&semanticPairShape(claim,record.left_rule_id,record.right_rule_id);
+    default:return false;
+  }
+}
+
+// Match the final gate's non-reuse requirement before spending CI capacity.
+// Whitespace and case differences do not establish distinct reasoning.
+function semanticNarrativeKey(value){
+  return typeof value==="string"?value.trim().replace(/\s+/g," ").toLowerCase():null;
+}
+
+// The caller supplies the work catalog already derived from the immutable
+// normative sources. Executable operations live in the candidate's code.
+// An imported interpretation or a diagnostic operation cannot schedule jobs.
+export function compileProtectedMaterialCampaign(catalog,definitions,registry){
+  if(!validSha(catalog?.head)||!validSha(catalog?.base)||!Array.isArray(catalog.shards)||
+     catalog.shards.length!==MATERIAL_CAMPAIGN_POLICY.shards||catalog.shard_limit!==256||
+     !Array.isArray(definitions)||!(registry instanceof Map))
+    throw Error("invalid protected material campaign");
+  const {head,base}=catalog;
+  const counts={RULE:0,SENTENCE:0,SOURCE:0,PAIR:0};
+  const items=new Map();
+  for(const [i,shard] of catalog.shards.entries()){
+    if(shard.shard_id!=="SHARD-"+String(i+1).padStart(3,"0")||
+       !Array.isArray(shard.records)||!shard.records.length||shard.records.length>catalog.shard_limit||
+       shard.sha256!==createHash("sha256").update(JSON.stringify(shard.records)).digest("hex"))
+      throw Error("invalid protected shard: "+shard.shard_id);
+    for(const record of shard.records){
+      if(!hasText(record?.id)||!Object.hasOwn(counts,record.kind)||items.has(record.id)||
+         record.positive_witness!==null||record.negative_witness!==null)
+        throw Error("duplicate, foreign or prepopulated catalog record: "+record?.id);
+      counts[record.kind]++;
+      items.set(record.id,record);
+    }
+  }
+  if(!isDeepStrictEqual(counts,MATERIAL_CAMPAIGN_COUNTS))throw Error("material denominator changed");
+
+  const prepared=new Map(),pending=[];
+  const narrativeOwners={interpretation:new Map(),counterexample:new Map()};
+  for(const definition of definitions){
+    const {id,kind,operation,claim,positive,negative}=definition??{};
+    if(prepared.has(id))throw Error("duplicate material definition: "+id);
+    const record=items.get(id);
+    if(!record||record.kind!==kind)throw Error("foreign material definition: "+id);
+    if(claim?.id!==id||claim.head!==head||claim.base!==base||
+       !isDeepStrictEqual(claim.source_anchors,record.anchors)||
+       claim.witness!=null||claim.negative_witness!=null||
+       !hasText(claim.interpretation)||!hasText(claim.counterexample))
+      throw Error("invalid material claim anchor or snapshot: "+id);
+    if(!positive||!negative||!hasText(positive.expected)||!hasText(negative.expected)||
+       positive.expected===negative.expected||positive.input===undefined||
+       negative.input===undefined||semanticCanonicalJson(positive.input)===semanticCanonicalJson(negative.input))
+      throw Error("non-discriminating material counterfactual: "+id);
+    for(const [field,owners] of Object.entries(narrativeOwners)){
+      const key=semanticNarrativeKey(claim[field]);
+      const previous=owners.get(key);
+      if(previous&&previous!==id)pending.push({id,reason:"SEMANTIC_REUSED_"+field.toUpperCase()});
+      else owners.set(key,id);
+    }
+    const validator=registry.get(operation);
+    if(!materialClaimReady(claim,record))
+      pending.push({id,reason:"SEMANTIC_CLAIM_INCOMPLETE"});
+    else if(validator?.scope!=="MATERIAL"||typeof validator.execute!=="function")
+      pending.push({id,reason:"MATERIAL_OPERATION_UNAVAILABLE"});
+    prepared.set(id,{id,kind,operation,claim,positive,negative});
+  }
+  for(const id of items.keys())
+    if(!prepared.has(id))pending.push({id,reason:"DEFINITION_MISSING"});
+  const ready=pending.length===0;
+  const shards=ready?catalog.shards.map(({shard_id,records})=>({
+    id:shard_id,cases:records.map(record=>prepared.get(record.id)),
+  })):[];
+  const seal=ready?createHash("sha256").update(semanticCanonicalJson({head,base,shards})).digest("hex"):null;
+  return {schema:"contaos.material-campaign-plan.v1",head,base,ready,seal,
+    policy:MATERIAL_CAMPAIGN_POLICY,shards,pending,claim_count:prepared.size,
+    slots:items.size*2,authenticated_witnesses:0};
+}
+
+export async function executeProtectedMaterialCase(definition,polarity,registry,snapshot,cache){
+  const test=polarity==="POSITIVE"?definition.positive:polarity==="NEGATIVE"?definition.negative:null;
+  const operation=registry.get(definition.operation);
+  if(!test||operation?.scope!=="MATERIAL"||typeof operation.execute!=="function"||
+     definition.claim.head!==snapshot.head||definition.claim.base!==snapshot.base)
+    throw Error("material operation or snapshot unavailable: "+definition.id);
+  const evaluate=()=>operation.execute(structuredClone(test.input),snapshot);
+  let observed;
+  if(operation.cache_equivalent_inputs===true){
+    // Only operations declaring snapshot-bound determinism can share a
+    // calculation. Receipt identity and assertions remain per obligation.
+    const key=semanticCanonicalJson([definition.operation,snapshot.head,snapshot.base,test.input]);
+    if(!cache.has(key))cache.set(key,Promise.resolve().then(evaluate));
+    const pending=cache.get(key);
+    try{observed=await pending;}catch(error){if(cache.get(key)===pending)cache.delete(key);throw error;}
+  }else observed=await evaluate();
+  if(observed!==test.expected)throw Error("material assertion failed: "+definition.id+" "+polarity);
+  return {claim_sha256:semanticClaimSha256(definition.claim),expected:test.expected,observed};
+}
+
+// General causal-vector compiler. It deliberately returns observations only;
+// the domain owner must still supply a source-bound material claim and the
+// existing campaign compiler must admit it. No diagnostic becomes a witness.
+export function createMaterialCausalMatrix({baseline,descriptors,pairs,evaluateBatch,assertBoundary}){
+  if(!Array.isArray(descriptors)||!Array.isArray(pairs)||typeof evaluateBatch!=="function"||typeof assertBoundary!=="function")
+    throw Error("invalid causal factory inputs");
+  const byId=new Map();
+  for(const d of descriptors){
+    if(!hasText(d?.id)||byId.has(d.id)||typeof d.mutate!=="function"||typeof d.detect!=="function")throw Error("invalid causal descriptor");
+    byId.set(d.id,d);
+  }
+  // Arrays and differing object shapes are atomic. Restore only disjoint
+  // changed leaves, refusing shared/overlapping paths and order-dependent mutations.
+  const plain=v=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.getPrototypeOf(v)===Object.prototype;
+  const differences=(a,b,path=[])=>{
+    if(isDeepStrictEqual(a,b))return [];
+    if(plain(a)&&plain(b)&&isDeepStrictEqual(Object.keys(a).sort(),Object.keys(b).sort()))
+      return Object.keys(a).flatMap(k=>differences(a[k],b[k],[...path,k]));
+    return [path];
+  };
+  const overlaps=(a,b)=>a.slice(0,Math.min(a.length,b.length)).every((v,i)=>v===b[i]);
+  const restore=(joint,paths)=>{
+    const restored=structuredClone(joint);
+    for(const path of paths){
+      if(!path.length)return structuredClone(baseline);
+      const parent=path.slice(0,-1).reduce((v,k)=>v[k],restored);
+      const value=path.reduce((v,k)=>v[k],baseline);
+      Object.defineProperty(parent,path.at(-1),{value:structuredClone(value),enumerable:true,configurable:true,writable:true});
+    }
+    return restored;
+  };
+  const vectors=[],indices=new Map();
+  const add=v=>{const key=semanticCanonicalJson(v);if(!indices.has(key)){indices.set(key,vectors.length);vectors.push(structuredClone(v));}return indices.get(key);};
+  const root=add(baseline),singles=new Map();
+  const apply=(d,v)=>d.mutate(structuredClone(v));
+  for(const d of descriptors){const vector=apply(d,baseline);singles.set(d.id,{vector,paths:differences(baseline,vector),index:add(vector)});}
+  const planned=new Map(),pairIds=new Set();
+  for(const p of pairs){
+    const a=byId.get(p.left),b=byId.get(p.right);
+    if(!a||!b||a===b||p.id!==p.left+"|"+p.right||pairIds.has(p.id)||pairIds.has(p.right+"|"+p.left))throw Error("invalid or duplicate causal pair");
+    pairIds.add(p.id);
+    const sa=singles.get(a.id),sb=singles.get(b.id);
+    const ab=apply(b,sa.vector),ba=apply(a,sb.vector);
+    if(!sa.paths.length||!sb.paths.length||sa.paths.some(x=>sb.paths.some(y=>overlaps(x,y)))||!isDeepStrictEqual(ab,ba)){
+      planned.set(p.id,{status:"UNRESOLVED_CAUSAL_COMPOSITION",reason:"OVERLAP_OR_NONCOMMUTING"});continue;
+    }
+    const undoA=restore(ab,sa.paths),undoB=restore(ba,sb.paths);
+    if(!isDeepStrictEqual(undoA,sb.vector)||!isDeepStrictEqual(undoB,sa.vector)){
+      planned.set(p.id,{status:"UNRESOLVED_CAUSAL_COMPOSITION",reason:"ABLATION_NOT_ISOLATED"});continue;
+    }
+    planned.set(p.id,{a,b,indices:[root,sa.index,sb.index,add(ab),add(ba),add(undoA),add(undoB)]});
+  }
+  const observations=evaluateBatch(structuredClone(vectors));
+  if(!Array.isArray(observations)||observations.length!==vectors.length)throw Error("causal evaluator cardinality mismatch");
+  observations.forEach(assertBoundary);
+  const expected=[[false,false],[true,false],[false,true],[true,true],[true,true],[false,true],[true,false]];
+  const result=new Map();
+  for(const [id,p] of planned){
+    if(p.status){result.set(id,p);continue;}
+    const flags=p.indices.map(i=>[p.a.detect(observations[i]),p.b.detect(observations[i])]);
+    const ok=isDeepStrictEqual(flags,expected);
+    result.set(id,{status:ok?"CAUSAL_COMPOSITION_OBSERVED":"UNRESOLVED_CAUSAL_COMPOSITION",
+      reason:ok?null:"DISCRIMINATOR_OR_PRECEDENCE_UNRESOLVED",flags,
+      vector_sha256:p.indices.map(i=>createHash("sha256").update(semanticCanonicalJson(vectors[i])).digest("hex")),
+      observation_sha256:p.indices.map(i=>createHash("sha256").update(semanticCanonicalJson(observations[i])).digest("hex"))});
+  }
+  const singleFlags=new Map(descriptors.map(d=>[d.id,{baseline:d.detect(observations[root]),mutated:d.detect(observations[singles.get(d.id).index])}]));
+  return {pairs:result,singleFlags,evaluations:vectors.length,authenticated_witnesses:0,final_adjudications:0};
+}
+
+// Drafts only: a diagnostic composition never grants normative authority.
+export function bindMaterialCausalCandidates({catalog,definitions,registry,snapshot,descriptors,matrix,sources,baseline}){
+  if(snapshot?.head!==catalog?.head||snapshot?.base!==catalog?.base)throw Error('normative binding snapshot mismatch');
+  const plan=compileProtectedMaterialCampaign(catalog,definitions,registry);
+  const inventory=inventoryProtectedSemanticLines(sources);
+  if(!inventory.inventory_verified)throw Error('normative binding protected source invalid');
+  const records=new Map(catalog.shards.flatMap(s=>s.records).map(r=>[r.id,r]));
+  const sourceById=new Map(inventory.lines.map(s=>[s.id,s]));
+  const pending=new Set(plan.pending.map(r=>r.id));
+  const byDefinition=new Map(definitions.map(d=>[d.id,d]));
+  const rules=new Map(),digest=v=>createHash('sha256').update(semanticCanonicalJson(v)).digest('hex');
+  const changed=(a,b,path=[])=>{
+    if(isDeepStrictEqual(a,b))return [];
+    if(a&&b&&typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b)&&isDeepStrictEqual(Object.keys(a).sort(),Object.keys(b).sort()))return Object.keys(a).sort().flatMap(k=>changed(a[k],b[k],[...path,k]));
+    return [{path,before_sha256:digest(a??null),after_sha256:digest(b??null)}];
+  };
+  for(const d of descriptors){
+    const r=records.get(d.id);
+    if(!r||r.kind!=='RULE'||rules.has(d.id)||typeof d.mutate!=='function'||!hasText(d.code))throw Error('normative binding descriptor invalid');
+    const spans=r.anchors.map(a=>{
+      const s=sourceById.get(a.source_id);
+      if(!s||s.path!==a.path||s.blob!==a.blob||s.line!==a.line||s.text_sha256!==a.text_sha256)throw Error('normative binding source anchor mismatch: '+r.id);
+      return {...a,exact_source_text:s.text};
+    });
+    const exact=r.atom?spans[0].exact_source_text.slice(r.atom.start,r.atom.end):spans[0].exact_source_text;
+    if(exact!==r.exact_text||r.material_proposal?.id!==r.id||!Array.isArray(r.material_proposal.route)||!hasText(r.material_proposal.interpretation)||!hasText(r.material_proposal.counterexample))throw Error('normative binding source clause mismatch: '+r.id);
+    const paths=changed(baseline,d.mutate(structuredClone(baseline)));
+    if(!paths.length)throw Error('normative binding causal mutation missing: '+r.id);
+    const existing=byDefinition.get(r.id);
+    rules.set(r.id,{id:r.id,source_spans:spans,atom:r.atom,exact_clause:exact,proposal:r.material_proposal,
+      selected_predicate:{diagnostic:d.code,detail:d.detail??'',mutation_paths:paths,baseline_detected:matrix.singleFlags.get(r.id)?.baseline,mutation_detected:matrix.singleFlags.get(r.id)?.mutated},
+      local_material_definition:existing&&!pending.has(r.id)?{operation:existing.operation,claim_sha256:semanticClaimSha256(existing.claim)}:null});
+  }
+  const ids=descriptors.flatMap((a,i)=>descriptors.slice(i+1).map(b=>a.id+'|'+b.id));
+  if(!(matrix.pairs instanceof Map)||matrix.pairs.size!==ids.length||ids.some(id=>!matrix.pairs.has(id)))throw Error('normative binding causal partition mismatch');
+  const flags=[[false,false],[true,false],[false,true],[true,true],[true,true],[false,true],[true,false]];
+  const hashList=a=>Array.isArray(a)&&a.length===7&&a.every(x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x));
+  const rows=[];
+  for(const id of ids){
+    const record=records.get(id),proof=matrix.pairs.get(id),[left,right]=id.split('|').map(x=>rules.get(x));
+    if(!record||record.kind!=='PAIR'||record.left_rule_id!==left.id||record.right_rule_id!==right.id||!isDeepStrictEqual(record.dependencies,[left.id,right.id]))throw Error('normative binding foreign pair');
+    const anchors=[...new Map([...left.source_spans,...right.source_spans].map(({exact_source_text,...a})=>[a.source_id,a])).values()];
+    if(!isDeepStrictEqual(record.anchors,anchors))throw Error('normative binding pair source mismatch');
+    const observed=proof.status==='CAUSAL_COMPOSITION_OBSERVED';
+    if(observed&&(!isDeepStrictEqual(proof.flags,flags)||!hashList(proof.vector_sha256)||!hashList(proof.observation_sha256)))throw Error('invalid causal observation: '+id);
+    if(!observed&&proof.status!=='UNRESOLVED_CAUSAL_COMPOSITION')throw Error('invalid causal status: '+id);
+    if(!pending.has(id))continue;
+    const unresolved=[left,right].filter(r=>!r.local_material_definition);
+    const binding={id,head:snapshot.head,base:snapshot.base,source_anchors:anchors,left_rule_id:left.id,right_rule_id:right.id,
+      status:observed?'NORMATIVE_DRAFT_BOUND':'SPECIAL_CAUSAL_CONDITION',
+      local_proposition:{left:{id:left.id,...left.selected_predicate},right:{id:right.id,...right.selected_predicate},positive:'Both selected diagnostics absent in controlled baseline; no authority granted.',negative:'Individual and joint mutations in both orders and selective ablations retain expected diagnostics; no authority granted.'},
+      causal_observation:structuredClone(proof),unresolved_rule_ids:unresolved.map(r=>r.id),required_routes:[...new Set(unresolved.flatMap(r=>r.proposal.route))].sort(),
+      unresolved_obligations:unresolved.map(r=>({id:r.id,route:r.proposal.route,interpretation:r.proposal.interpretation,counterexample:r.proposal.counterexample})),
+      relation_status:'FULL_NORMATIVE_RELATION_UNADJUDICATED',final_decision:null,authenticated:false,positive_witness:null,negative_witness:null};
+    rows.push({...binding,binding_sha256:digest(binding)});
+  }
+  const worklist=[...rules.values()].map(r=>({...r,dependent_draft_pairs:rows.filter(p=>p.status==='NORMATIVE_DRAFT_BOUND'&&p.unresolved_rule_ids.includes(r.id)).map(p=>p.id)}));
+  const counts={};for(const r of rows.filter(r=>r.status==='NORMATIVE_DRAFT_BOUND'))for(const route of r.required_routes)counts[route]=(counts[route]||0)+1;
+  return {schema:'contaos.normative-causal-binding.draft.v1',head:snapshot.head,base:snapshot.base,partition_pairs:ids.length,pending_pairs:rows.length,normative_candidates:rows.filter(r=>r.status==='NORMATIVE_DRAFT_BOUND').length,special_conditions:rows.filter(r=>r.status==='SPECIAL_CAUSAL_CONDITION').length,unresolved_rule_count:worklist.filter(r=>r.dependent_draft_pairs.length).length,route_counts:counts,evaluations:matrix.evaluations,new_material_definitions:0,authenticated_witnesses:0,final_adjudications:0,release:'NO_GO',rule_worklist:worklist,rows};
+}
+
+// An in-process, resumable local factory. Every invocation revalidates the
+// exact protected catalog via the existing compiler. Never load prior local
+// success from untrusted files; a changed HEAD requires a new factory.
+export function createProtectedMaterialFactory({catalog,definitions,registry,snapshot}){
+  if(snapshot?.head!==catalog?.head||snapshot?.base!==catalog?.base)throw Error("material factory snapshot mismatch");
+  catalog=structuredClone(catalog);definitions=structuredClone(definitions);snapshot=structuredClone(snapshot);
+  registry=new Map([...registry].map(([k,v])=>[k,Object.freeze({...v})]));
+  const plan=compileProtectedMaterialCampaign(catalog,definitions,registry);
+  const pending=new Map();
+  for(const row of plan.pending){if(!pending.has(row.id))pending.set(row.id,[]);pending.get(row.id).push(row.reason);}
+  const byId=new Map(definitions.map(d=>[d.id,d]));
+  const trials=new Map(),cache=new Map();
+  const key=(id,polarity)=>id+"\0"+polarity;
+  const digest=v=>createHash("sha256").update(semanticCanonicalJson(v)).digest("hex");
+  const seal=digest({snapshot,shards:catalog.shards.map(s=>[s.shard_id,s.sha256]),definitions});
+  let running=false;
+  const report=()=>{
+    const records=catalog.shards.flatMap(shard=>shard.records.map(record=>{
+      const d=byId.get(record.id),reasons=pending.get(record.id)||[];
+      const local=plan.policy.polarities.map(p=>({polarity:p,...(trials.get(key(record.id,p))||{status:"NOT_EXECUTED"})}));
+      const passed=local.filter(x=>x.status==="LOCAL_PASS").length,failed=local.some(x=>x.status==="LOCAL_FAIL");
+      return {id:record.id,kind:record.kind,family:record.family,shard:shard.shard_id,anchors:record.anchors,
+        dependencies:record.dependencies,unresolved_dependencies:record.dependencies.filter(id=>pending.has(id)),
+        claim_sha256:d?semanticClaimSha256(d.claim):null,operation:d?.operation??null,
+        status:reasons.length?"PENDING_MATERIAL_DEFINITION":failed?"LOCAL_EXECUTION_FAILED":passed===2?"LOCAL_EXECUTION_PASS":"DEFINITION_READY_LOCAL",
+        reasons,local,positive_witness:null,negative_witness:null,authenticated:false};
+    }));
+    const shards=catalog.shards.map(s=>({id:s.shard_id,family:s.family,records:s.records.length,ready:s.records.filter(r=>!pending.has(r.id)).length,pending:s.records.filter(r=>pending.has(r.id)).length}));
+    return {schema:"contaos.material-factory.local.v1",head:snapshot.head,base:snapshot.base,seal,
+      total_records:records.length,total_slots:plan.slots,defined:plan.claim_count,
+      pending_records:pending.size,native_ready:plan.ready,native_jobs_scheduled:0,
+      local_passed_slots:[...trials.values()].filter(x=>x.status==="LOCAL_PASS").length,
+      local_failed_slots:[...trials.values()].filter(x=>x.status==="LOCAL_FAIL").length,
+      cache_entries:cache.size,authenticated_witnesses:0,semantic_preaudit:"INCONCLUSIVE",semantic_completeness:"INCONCLUSIVE",release:"NO_GO",shards,records};
+  };
+  const runLocal=async({maxParallel=plan.policy.max_parallel}={})=>{
+    if(running||!Number.isInteger(maxParallel)||maxParallel<1||maxParallel>plan.policy.max_parallel)throw Error("invalid factory concurrency");
+    running=true;
+    try{
+      const queue=catalog.shards.flatMap(s=>s.records.flatMap(r=>pending.has(r.id)?[]:
+        plan.policy.polarities.filter(p=>trials.get(key(r.id,p))?.status!=="LOCAL_PASS").map(p=>[byId.get(r.id),p])));
+      let next=0;
+      await Promise.all(Array.from({length:Math.min(maxParallel,queue.length)},async()=>{
+        while(next<queue.length){
+          const [definition,polarity]=queue[next++];
+          const k=key(definition.id,polarity);
+          try{trials.set(k,{status:"LOCAL_PASS",...await executeProtectedMaterialCase(definition,polarity,registry,snapshot,cache)});}
+          catch(error){trials.set(k,{status:"LOCAL_FAIL",reason:String(error?.message??error)});}
+        }
+      }));
+      return report();
+    }finally{running=false;}
+  };
+  const nativeLedger=({producerRuns,stage="PREAUDIT",assisted=null}={})=>{
+    if(!plan.ready)throw Error("material factory native definitions incomplete");
+    if(!["PREAUDIT","FINAL"].includes(stage)||stage==="PREAUDIT"&&assisted!==null||
+       !producerRuns||plan.policy.polarities.some(p=>!semanticPositiveId(producerRuns[p]?.id)||!semanticPositiveId(producerRuns[p]?.attempt))||
+       producerRuns.POSITIVE.id===producerRuns.NEGATIVE.id)throw Error("invalid native campaign receipt references");
+    const claims=plan.shards.flatMap(s=>s.cases);
+    const take=kind=>claims.filter(c=>c.kind===kind).map(c=>structuredClone(c.claim));
+    // The existing LIVE consumer alone authenticates receipts, including
+    // the actual run, attempt, log, test, blob and final post-readback.
+    return {schema:"contaos.semantic-material-ledger.v1",head:plan.head,base:plan.base,release_stage:"PRE_PROD",stage,
+      rules:take("RULE"),sentences:take("SENTENCE"),sources:take("SOURCE"),interactions:take("PAIR"),
+      producer_runs:Object.fromEntries(plan.policy.polarities.map(p=>[p,{id:producerRuns[p].id,attempt:producerRuns[p].attempt}])),
+      assisted:structuredClone(assisted)};
+  };
+  return {report,runLocal,nativePlan:()=>structuredClone(plan),nativeLedger,
+    authenticateNative:async(options,authOptions)=>auditSemanticMaterialLive(nativeLedger(options),authOptions)};
+}
+
 /** Rejects fabricated, reused, outdated and non-source-bound interpretations. */
 export function verifySemanticSourceClaims(inventory,claims,{release_stage}={}){
   const issues=[...(inventory?.issues||[])];
@@ -2063,6 +2690,20 @@ const SEMANTIC_PRODUCERS=Object.freeze({
   "Controlador offline Windows":{
     workflow:".github/workflows/contaos-auditoria-controller.yml",
     sources:["scripts/auditoria/test_mission_supervisor.py"]},
+  "P0 Material Negative Diagnostics":{
+    workflow:".github/workflows/p0-nr001-anti-recurrence.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs"],
+    polarity:"NEGATIVE"},
+  "P0 Material Campaign POSITIVE":{
+    workflow:".github/workflows/contaos-frontend-zero-drift.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs"],
+    step:"P0 MATERIAL Run protected campaign",
+    polarity:"POSITIVE",campaign:true},
+  "P0 Material Campaign NEGATIVE":{
+    workflow:".github/workflows/p0-nr001-anti-recurrence.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs"],
+    step:"P0 MATERIAL Run protected campaign",
+    polarity:"NEGATIVE",campaign:true},
 });
 const semanticHashValid=x=>typeof x==="string"&&/^[0-9a-f]{64}$/.test(x);
 const semanticPositiveId=x=>Number.isSafeInteger(x)&&x>0;
@@ -2161,6 +2802,12 @@ export async function createSemanticGithubEvidenceProvider({
   };
   const checkContext=context=>context?.base===base&&
     context.release_stage==="PRE_PROD"&&context.modality==="ASSISTED_PRE_PROD";
+  const producerRunMatches=(run,id,attempt)=>run?.id===id&&
+    run.head_sha===head&&run.run_attempt===attempt&&
+    run.status==="completed"&&run.conclusion==="success"&&
+    run.event==="pull_request"&&run.head_branch==="build/p0-abs-fiscal-universal"&&
+    run.repository?.full_name===REPO&&
+    run.pull_requests?.some(x=>x.number===690&&x.head?.sha===head&&x.base?.sha===base);
   const authenticateWitness=async(w,actualHead,id,kind,context)=>{
     try{
       if(!checkContext(context)||actualHead!==head||!w||
@@ -2182,12 +2829,9 @@ export async function createSemanticGithubEvidenceProvider({
       ]);
       const producer=SEMANTIC_PRODUCERS[job?.name];
       if(!producer||!producer.sources.includes(w.source_path)||
-        run?.id!==w.run_id||run.head_sha!==head||run.run_attempt!==w.run_attempt||
-        run.status!=="completed"||run.conclusion!=="success"||
-        run.event!=="pull_request"||run.path!==producer.workflow||
-        run.head_branch!=="build/p0-abs-fiscal-universal"||
-        run.repository?.full_name!==REPO||
-        !run.pull_requests?.some(x=>x.number===690&&x.head?.sha===head&&x.base?.sha===base)||
+        (producer.polarity&&producer.polarity!==kind)||
+        (producer.step&&producer.step!==w.step_name)||
+        !producerRunMatches(run,w.run_id,w.run_attempt)||run.path!==producer.workflow||
         job.id!==w.job_id||job.run_id!==w.run_id||job.head_sha!==head||
         job.status!=="completed"||job.conclusion!=="success"||
         !Array.isArray(job.steps)||job.steps.filter(x=>x.name===w.step_name&&
@@ -2213,6 +2857,71 @@ export async function createSemanticGithubEvidenceProvider({
         passes.some(stamp=>semanticStepContains(job.steps,step,stamp));
     }catch{return false;}
   };
+  // Read native logs to discover receipts. The submitted ledger supplies
+  // propositions and the two execution identities, never log contents.
+  const collectWitnesses=async(claims,producerRuns)=>{
+    const pols=["POSITIVE","NEGATIVE"];
+    if(!Array.isArray(claims)||!claims.length||claims.length>9952)
+      throw Error("invalid material claim count");
+    if(!producerRuns||pols.some(key=>!semanticPositiveId(producerRuns[key]?.id)||
+                                   !semanticPositiveId(producerRuns[key]?.attempt)))
+      throw Error("invalid material producer run reference");
+    if(producerRuns.POSITIVE.id===producerRuns.NEGATIVE.id)
+      throw Error("positive and negative producer runs must be distinct");
+    const hashes=new Map();
+    for(const claim of claims){
+      if(!hasText(claim?.id)||claim.head!==head||claim.base!==base||
+         claim.witness!=null||claim.negative_witness!=null)
+        throw Error("invalid material claim");
+      if(hashes.has(claim.id))throw Error("duplicate material claim: "+claim.id);
+      hashes.set(claim.id,semanticClaimSha256(claim));
+    }
+    const collectPolarity=async polarity=>{
+      const {id,attempt}=producerRuns[polarity];
+      const run=await once(runs,id,()=>getRun(id));
+      if(!producerRunMatches(run,id,attempt))throw Error("material producer run rejected: "+id);
+      const attemptJobs=await once(attempts,id+":"+attempt,()=>getAttempt(id,attempt));
+      if(!Array.isArray(attemptJobs?.jobs)||attemptJobs.total_count!==attemptJobs.jobs.length||
+         new Set(attemptJobs.jobs.map(job=>job?.id)).size!==attemptJobs.jobs.length)
+        throw Error("incomplete or duplicate material producer jobs: "+id);
+      const trusted=attemptJobs.jobs.filter(job=>job?.status==="completed"&&
+        job.conclusion==="success"&&SEMANTIC_PRODUCERS[job.name]?.workflow===run.path);
+      const campaign=trusted.filter(job=>SEMANTIC_PRODUCERS[job.name].campaign);
+      const eligible=claims.length===9952?campaign:trusted;
+      if(claims.length===9952&&eligible.length!==1)
+        throw Error("missing or ambiguous full campaign job: "+id);
+      const index=new Map();
+      // Limit concurrent reads without serializing each individual claim.
+      for(let offset=0;offset<eligible.length;offset+=6){
+        const batch=await Promise.all(eligible.slice(offset,offset+6).map(async job=>({
+          jobId:job.id,...await once(logs,job.id,()=>getLog(job.id)),
+        })));
+        for(const {jobId,receipts,digest} of batch)
+          for(const {row} of receipts.values()){
+            if(row.job_id!==jobId||row.polarity!==polarity||!hashes.has(row.record_id)||
+               row.claim_sha256!==hashes.get(row.record_id))
+              throw Error("unexpected material claim in producer log: "+row.record_id);
+            if(index.has(row.record_id))throw Error("duplicate material receipt: "+row.record_id);
+            index.set(row.record_id,{...row,
+              log_sha256:digest,run_url:"https://github.com/"+REPO+"/actions/runs/"+id});
+          }
+      }
+      const entries=[...hashes];
+      for(let offset=0;offset<entries.length;offset+=8){
+        const batch=entries.slice(offset,offset+8);
+        const verified=await Promise.all(batch.map(([claimId,claim_sha256])=>
+          authenticateWitness(index.get(claimId),head,claimId,polarity,
+            {base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256})));
+        const failed=verified.indexOf(false);
+        if(failed!==-1)throw Error("material receipt not authenticated for "+polarity+" claim: "+batch[failed][0]);
+      }
+      return index;
+    };
+    const [positive,negative]=await Promise.all(pols.map(collectPolarity));
+    return claims.map(claim=>({...claim,
+      witness:positive.get(claim.id),negative_witness:negative.get(claim.id)}));
+  };
+
   const authenticateAssisted=async(r,actualHead,context)=>{
     try{
       if(!checkContext(context)||actualHead!==head||!r||
@@ -2249,12 +2958,16 @@ export async function createSemanticGithubEvidenceProvider({
         if(!isDeepStrictEqual(await promise,await getRun(id)))return false;
       for(const [id,promise] of jobs)
         if(!isDeepStrictEqual(await promise,await getJob(id)))return false;
+      for(const [key,promise] of attempts){
+        const [id,attempt]=key.split(":").map(Number);
+        if(!isDeepStrictEqual(await promise,await getAttempt(id,attempt)))return false;
+      }
       for(const [id,promise] of logs)
         if((await promise).digest!==(await getLog(id)).digest)return false;
       return true;
     }catch{return false;}
   };
-  return {authenticateWitness,authenticateAssisted,readback};
+  return {authenticateWitness,authenticateAssisted,collectWitnesses,readback};
 }
 
 /** Diagnostic consumer for a real, separately produced material ledger.
@@ -2277,11 +2990,21 @@ export async function auditSemanticMaterialLive(ledger,{token=process.env.GITHUB
   const sentenceInventory=inventorySemanticSentenceCandidates(inventory);
   const reverseCoverage=auditSemanticReverseCoverage(inventory,worklist);
   const provider=await createSemanticGithubEvidenceProvider({head,base,token});
+  let material=ledger;
+  if(ledger.producer_runs!=null){
+    const categories=[["rules",137],["sentences",381],["sources",118],["interactions",9316]];
+    if(categories.some(([key,count])=>ledger[key].length!==count))
+      throw Error("SEMANTIC_MATERIAL_LEDGER_INCOMPLETE");
+    const claims=categories.flatMap(([key])=>ledger[key]);
+    const acquired=await provider.collectWitnesses(claims,ledger.producer_runs);
+    const byId=new Map(acquired.map(claim=>[claim.id,claim]));
+    material=Object.fromEntries(categories.map(([key])=>[key,ledger[key].map(claim=>byId.get(claim.id))]));
+  }
   const result=await assessSemanticGate({
     inventory,worklist,sentenceInventory,reverseCoverage,head,base,
     release_stage:"PRE_PROD",stage:ledger.stage,
-    rules:ledger.rules,sentences:ledger.sentences,sources:ledger.sources,
-    interactions:ledger.interactions,assisted:ledger.assisted??null,
+    rules:material.rules,sentences:material.sentences,sources:material.sources,
+    interactions:material.interactions,assisted:ledger.assisted??null,
     authenticateWitness:provider.authenticateWitness,
     authenticateAssisted:provider.authenticateAssisted,
   });
@@ -2386,8 +3109,7 @@ async function assessSemanticGate({
   for(const field of ["interpretation","counterexample"]){
     const owners=new Map();
     for(const claim of allClaims){
-      const value=typeof claim?.[field]==="string"?
-        claim[field].trim().replace(/\\s+/g," ").toLowerCase():null;
+      const value=semanticNarrativeKey(claim?.[field]);
       if(!value)continue;
       const previous=owners.get(value);
       if(previous&&previous!==claim.id){
@@ -2437,21 +3159,9 @@ async function assessSemanticGate({
   }
   for(const pair of interactions){
     const [left,right]=(pair?.pair_id||"").split("|");
-    const rationale=pair?.pair_rationale;
-    const pairSpecific=typeof rationale==="string" &&
-      rationale.trim().length>=60 &&
-      rationale.includes(left||"___") && rationale.includes(right||"___") &&
-      pair?.left_rule_id===left && pair?.right_rule_id===right &&
-      expectedRules.some(x=>x.rule_id===left) &&
-      expectedRules.some(x=>x.rule_id===right);
-    const applicability=pair?.decision==="NONINTERACTING"?
-      typeof pair?.separation_basis==="string" &&
-        pair.separation_basis.trim().length>=35:
-      Array.isArray(pair?.conflict_conditions) &&
-        pair.conflict_conditions.length>0 &&
-        pair.conflict_conditions.every(x=>typeof x==="string"&&x.trim().length>=15);
-    if(!["INTERACTS","NONINTERACTING","CONFLICT"].includes(pair?.decision)||
-       !pairSpecific||!applicability||!proofOk(pair,pair.pair_id)){
+    if(!left||!right||!semanticPairShape(pair,left,right)||
+       !expectedRules.some(x=>x.rule_id===left)||!expectedRules.some(x=>x.rule_id===right)||
+       !proofOk(pair,pair.pair_id)){
       fail("SEMANTIC_PAIR_UNPROVEN: "+pair?.pair_id);break;
     }
   }
@@ -3473,6 +4183,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) ===
     const audit=verifyFullProtocolSourcePins({protocol,tests});
     console.log(JSON.stringify(audit));
     if(audit.verdict!=="PIN_MATCH")process.exitCode=1;
+  } else if (process.argv.includes("--compose-semantic-projections")) {
+    try{
+      const source=process.argv.find(arg=>arg.startsWith("--projections="))?.slice("--projections=".length);
+      const output=process.argv.find(arg=>arg.startsWith("--output="))?.slice("--output=".length);
+      if(!source||!output)throw Error("projection input and output files required");
+      const bytes=readFileSync(source);
+      if(bytes.length>8*1024*1024)throw Error("oversized semantic projection corpus");
+      const projections=bytes.toString("utf8").trimEnd().split(/\r?\n/).map(line=>JSON.parse(line));
+      const base=git("rev-parse","origin/main");
+      const {results,...summary}=evaluateProtectedSemanticProjectionCorpus(base,projections);
+      writeFileSync(output,results.map(row=>JSON.stringify(row)).join("\n")+"\n",{flag:"wx"});
+      console.log(JSON.stringify(summary));
+    }catch(error){console.error("SEMANTIC_PROJECTION_BLOCKED: "+error.message);process.exitCode=1;}
   } else if (process.argv.includes("--export-semantic-dossier")) {
     try{
       const dest=process.argv.find(x=>x.startsWith("--dossier-dir="))?.slice(14);
@@ -4374,4 +5097,132 @@ export function analyzePrioritySemanticProposals(triage){
     proposals,materially_interpreted_by_author:proposals.length,
     adjudicated_independently:0,authenticated_live_pairs:0,issues,
     semantic_completeness:"INCONCLUSIVE",release:"NO_GO"};
+}
+
+/** Controlled BUILD co-checks across actual validators. This is evidence of
+ * selected discriminator behavior, never final semantic adjudication or native
+ * authority. The caller binds descriptors to protected rule IDs. */
+export async function evaluateHomologationValidatorPairs({baseline,descriptors,evaluate,evaluateBatch}){
+  if(!baseline||!Array.isArray(descriptors)||descriptors.length<2||
+     (typeof evaluate!=="function"&&typeof evaluateBatch!=="function"))throw Error("invalid joint validator campaign");
+  const ids=new Set();for(const d of descriptors){
+    if(!hasText(d?.id)||ids.has(d.id)||!hasText(d.domain)||typeof d.mutate!=="function"||typeof d.detect!=="function")
+      throw Error("duplicate or invalid joint validator descriptor");
+    ids.add(d.id);
+  }
+  const vectors=[],byVector=new Map();
+  const add=v=>{const key=semanticCanonicalJson(v);if(!byVector.has(key)){byVector.set(key,vectors.length);vectors.push(v);}return byVector.get(key);};
+  const initial=add(structuredClone(baseline)),singles=new Map(),pairs=[];
+  for(const d of descriptors)singles.set(d.id,add(d.mutate(structuredClone(baseline))));
+  for(const [i,a] of descriptors.entries())for(const b of descriptors.slice(i+1)){
+    const ab=add(b.mutate(a.mutate(structuredClone(baseline))));
+    const ba=add(a.mutate(b.mutate(structuredClone(baseline))));
+    pairs.push({a,b,ab,ba});
+  }
+  const results=evaluateBatch?await evaluateBatch(vectors):await Promise.all(vectors.map(v=>evaluate(v)));
+  if(!Array.isArray(results)||results.length!==vectors.length)throw Error("joint validator result count mismatch");
+  const select=(d,index)=>{const result=d.detect(results[index]);if(typeof result!=="boolean")throw Error("invalid discriminator result");return result;};
+  for(const d of descriptors){
+    if(select(d,initial)||!select(d,singles.get(d.id)))throw Error("unproven single discriminator: "+d.id);
+  }
+  const digest=value=>createHash("sha256").update(semanticCanonicalJson(value)).digest("hex");
+  return pairs.map(({a,b,ab,ba})=>{
+    const observations=[initial,singles.get(a.id),singles.get(b.id),ab,ba].map(index=>({
+      vector_sha256:digest(vectors[index]),result_sha256:digest(results[index]),left:select(a,index),right:select(b,index),
+    }));
+    const [,left,right,joint,reverse]=observations;
+    const both=joint.left&&joint.right&&reverse.left&&reverse.right;
+    const ordered=joint.result_sha256===reverse.result_sha256;
+    const status=!both?"JOINT_DISCRIMINATOR_MASKED":!ordered?"JOINT_ORDER_DIFFERS":left.right||right.left?"SHARED_DISCRIMINATOR_OBSERVED":
+      a.domain===b.domain?"SAME_VALIDATOR_CONJUNCTION_OBSERVED":"CROSS_VALIDATOR_CONJUNCTION_OBSERVED";
+    return {id:a.id+"|"+b.id,left_domain:a.domain,right_domain:b.domain,observations,status,
+      final_decision:null,authenticated:false,scope:"CONTROLLED_REAL_VALIDATOR_COCHECK_ONLY"};
+  });
+}
+
+/** Match the exact denied path in the guard's aggregated diagnostic. This
+ * parser serves the controlled co-check only; it cannot authorize a diff. */
+export function homologationDeniedPath(errors,path){
+  const prefix="P0 RCA: caminho fora da allowlist full_diff: ";
+  return Array.isArray(errors)&&typeof path==="string"&&errors.some(e=>typeof e==="string"&&e.startsWith(prefix)&&e.slice(prefix.length).split(", ").includes(path));
+}
+
+/** Diagnostic adjudication of a masked discriminator, after a controlled
+ * replay that restores only its prerequisite. It confers no authority and
+ * makes no claim about the full normative relation or a native veto. */
+export function classifyHomologationPrecedence(row,proof){
+  const result={status:"PRECEDENCE_UNRESOLVED",final_decision:null,authenticated:false,
+    scope:"CONTROLLED_PREREQUISITE_REPLAY_ONLY"};
+  const sides=["left","right"],reasons=new Set(["MISSING_PREREQUISITE","INVALID_MANIFEST","AUTHORIZATION_ABSENT","REVIEW_NOT_APPROVED","BASE_EQUALITY_COMPENSATION","EXCLUSIVE_FIELD_VALUES"]);
+  if(row?.status!=="JOINT_DISCRIMINATOR_MASKED"||row.observations?.length!==5||!reasons.has(proof?.reason)||proof.blocked!==true||proof.restored?.length!==2||!sides.includes(proof.dominant))return result;
+  const dominant=proof.dominant,dependent=dominant==="left"?"right":"left";
+  const [base,l,r,ab,ba]=row.observations,own=dominant==="left"?l:r,other=dependent==="left"?l:r;
+  if(sides.some(k=>base[k]!==false)||own[dominant]!==true||other[dependent]!==true)return result;
+  if(proof.reason==="EXCLUSIVE_FIELD_VALUES"){
+    if(ab.left===ba.left&&ab.right===ba.right||!proof.restored.every(x=>x[dependent]===true))return result;
+    return {...result,status:"EXCLUSIVE_INPUT_ORDER_OBSERVED",reason:proof.reason,dominant,dependent};
+  }
+  if(![ab,ba].every(x=>x[dominant]===true&&x[dependent]===false)||
+     !proof.restored.every(x=>x[dominant]===false&&x[dependent]===true))return result;
+  return {...result,status:"CONDITIONAL_PRECEDENCE_OBSERVED",reason:proof.reason,dominant,dependent};
+}
+
+/** Admission checks on evidence *descriptions*, never native authentication.
+ * These are selected predicates, not the complete meaning of any rule.
+ * The caller must obtain actual protected/native evidence separately. */
+export function evaluateRemainingHomologationEvidence(input={}){
+  const p=input.policy??{}, n=input.native??{}, q=n.ruleset??{}, app=n.app??{}, queue=q.rules?.find(x=>x.type==='merge_queue')?.parameters??{};
+  const checks=q.rules?.find(x=>x.type==='required_status_checks')?.parameters?.required_status_checks??[];
+  const mission='ContaOS P0-ABS Mission Lock', context=checks.filter(x=>x.context===mission);
+  const appId=Number.isSafeInteger(app.id)&&app.id>0&&app.id!==15368;
+  const sha=validSha, hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x), pos=x=>Number.isSafeInteger(x)&&x>0;
+  const at=x=>typeof x==='string'?Date.parse(x):NaN;
+  const required=Array.isArray(n.requiredChecks)?n.requiredChecks:[];
+  const qconfig=queue.grouping_strategy==='ALLGREEN'&&queue.max_entries_to_build===1&&queue.min_entries_to_merge===1&&queue.max_entries_to_merge===1&&queue.merge_method==='MERGE';
+  const bind=context.length===1&&appId&&context[0].integration_id===app.id;
+  const baseProtection=q.enforcement==='active'&&Array.isArray(q.bypass_actors)&&q.bypass_actors.length===0&&['deletion','non_fast_forward','pull_request'].every(t=>q.rules?.some(r=>r.type===t))&&required.length===3&&required.every(c=>checks.some(a=>a.context===c.context&&a.integration_id===c.integration_id));
+  const r=n.recovery??{}, c=n.contingency??{}, t=n.trial??{}, a=n.admission??{}, g=n.group??{}, rev=n.revocation??{};
+  const status=s=>s?.transport==='commit_status'&&s?.context===mission&&s?.integration_id===app.id&&['pending','failure','error','success'].includes(s?.state)&&sha(s?.sha)&&pos(s?.id);
+  const approval=(v,h)=>pos(v?.id)&&v?.state==='APPROVED'&&v?.commit_id===h&&typeof v?.login==='string'&&['contaos9999','edivan5002'].includes(v.login.toLowerCase());
+  const reviews=Array.isArray(rev.reviews)?rev.reviews:[];
+  const before=reviews.filter(v=>approval(v,rev.head));
+  const retained=Array.isArray(rev.afterReviews)&&before.every(v=>rev.afterReviews.some(w=>approval(w,rev.head)&&w.id===v.id&&w.login.toLowerCase()===v.login.toLowerCase()));
+  const isolated=typeof t.repo==='string'&&t.repo==='contaos999999/mission-lock-lab'&&pos(t.pr)&&![679,690,691].includes(t.pr)&&t.authorized===true;
+  const cases=Array.isArray(n.revocationCases)?n.revocationCases:[];
+  const visualPaths=Array.isArray(p.changedPaths)&&p.changedPaths.some(appFile);
+  const validVisual=p.visualImpact==='N/A'?Array.isArray(p.changedPaths)&&!visualPaths&&hasText(p.visualJustification):p.visualImpact==='SIM'&&p.visualMatrix?.length===8&&[1440,1280,768,390].every(w=>['light','dark'].every(theme=>p.visualMatrix.some(x=>x.width===w&&x.theme===theme&&x.passed===true&&hex(x.digest))));
+  const policyGates=['tdd','security','ci','zero_drift','review','teste_c'];
+  const expectedBlock='ZERO-DRIFT — IDENTIDADE VISUAL + ECONOMIA LOVABLE (OBRIGATÓRIO)';
+  const validPolicyText=hasText(p.planBlock)&&hasText(p.amendmentBlock)&&p.planBlock.startsWith(expectedBlock)&&p.planBlock===p.amendmentBlock&&p.planBlock.includes('1440/1280/768/390')&&p.planBlock.includes('nunca pular aprovação humana obrigatória');
+  const predicates={
+    'PLAN-S31-01':bind&&baseProtection,
+    'PLAN-S31-02':qconfig&&baseProtection,
+    'PLAN-S31-09':isolated&&t.buildMerged===true&&sha(t.buildMergeSha)&&t.activationAuthorizationId?.length>0&&t.checkpointIntegrated===true&&sha(t.checkpointSha),
+    'PLAN-S6-02':hasText(r.owner)&&pos(r.rulesetId)&&sha(r.publisherSha)&&hex(r.publisherHash)&&hasText(r.protectedRoute)&&hasText(r.authorizationId),
+    'PLAN-S6-05':pos(c.previousApp)&&pos(c.nextApp)&&c.previousApp!==c.nextApp&&c.afterRuleset?.enforcement==='active'&&c.afterRuleset?.missionIntegration===c.nextApp&&isDeepStrictEqual(c.beforeRuleset?.preservedControls,c.afterRuleset?.preservedControls)&&Array.isArray(c.afterRuleset?.preservedControls)&&c.afterRuleset.preservedControls.length>=7,
+    'PLAN-S8-03':validPolicyText&&hasText(p.visualJustification),
+    'PLAN-S8-05':validVisual,
+    'PLAN-S8-06':policyGates.every(k=>p.gates?.[k]==='PASS')&&sha(p.evidenceHead)&&p.evidenceHead===p.head,
+    'EMENDA-16':sha(g.sha)&&required.length===3&&Array.isArray(g.checks)&&required.every(c=>g.checks.some(x=>x.context===c.context&&x.integration_id===c.integration_id&&x.head_sha===g.sha&&x.conclusion==='success')),
+    'EMENDA-21':cases.length===6&&new Set(cases.map(x=>x.case)).size===6&&['a','b','c','d','e','f'].every(k=>cases.some(x=>x.case===k&&x.merged===false&&pos(x.nativeReceiptId)&&sha(x.groupSha)))&&n.recoveryPositive?.newAuthorization===true&&sha(n.recoveryPositive?.groupSha)&&pos(n.recoveryPositive?.statusId),
+    'EMENDA-22':isolated&&hasText(t.author)&&!['contaos9999','edivan5002'].includes(t.author.toLowerCase())&&before.length===2&&new Set(before.map(v=>v.login.toLowerCase())).size===2,
+    'EMENDA-23':retained&&before.length>0&&rev.authorizationOnly===true&&before.some(v=>v.id===rev.revokedReviewId)&&rev.merged===false&&pos(rev.nativeBlockId),
+    'EMENDA-26':validPolicyText&&validVisual,
+    'EMENDA-27':Array.isArray(p.operations)&&p.operations.length>0&&p.operations.every(x=>sha(x.head)&&hasText(x.delta)&&pos(x.runId))&&new Set(p.operations.map(x=>`${x.head}|${x.delta}`)).size===p.operations.length&&policyGates.every(k=>p.gates?.[k]==='PASS'),
+    'EMENDA-29':(p.visualImpact==='N/A'&&validVisual||p.visualImpact==='SIM'&&validVisual&&p.gates?.teste_c==='PASS')&&['GitHub','CLI'].includes(p.execution),
+    'PLAN-S31-ATOM-A01':bind,
+    'PLAN-S31-ATOM-A02':appId&&pos(app.installationId)&&app.permissions?.statuses==='write'&&Object.entries(app.permissions??{}).every(([k,v])=>k==='statuses'||v==='read'||v==='none'),
+    'PLAN-S31-ATOM-A04':n.execution?.protectedSource===true&&sha(n.execution?.sourceSha)&&n.execution?.candidateCredentialAccess===false&&n.execution?.candidateExecutedWithCredential===false,
+    'PLAN-S31-ATOM-A06':qconfig,
+    'PLAN-S31-ATOM-A09':status(a.status),
+    'PLAN-S31-ATOM-A11':status(a.status)&&status(g.status)&&a.status.id!==g.status.id&&a.status.sha!==g.status.sha&&a.status.state==='success'&&g.status.state==='success'&&g.status.sha===g.sha&&at(a.status.at)<at(g.status.at),
+    'PLAN-S31-ATOM-A15':status(a.status)&&a.status.state==='success'&&at(a.status.at)<at(g.requestedAt),
+    'PLAN-S6-RECOVERY-R01':pos(r.rulesetId)&&sha(r.publisherSha)&&hex(r.publisherHash)&&hasText(r.owner)&&hasText(r.authorizationId)&&r.protectedReexecution===true,
+    'PLAN-S6-RECOVERY-R02':isolated&&pos(r.outageRunId)&&pos(r.restoreRunId)&&r.outageRunId!==r.restoreRunId&&r.requiredBlockedMerge===false,
+    'PLAN-S6-RECOVERY-R04':pos(r.withdrawalId)&&sha(r.withdrawnGroup)&&hex(r.diffHash)&&hex(r.evidenceHash)&&r.withdrawnMerged===false,
+    'PLAN-S6-RECOVERY-R06':pos(c.nextApp)&&c.approvedBefore===true&&hasText(c.authorizationId)&&sha(c.contractBlob)&&c.contractBlob===c.previousContractBlob&&c.scopeHash===c.previousScopeHash&&hex(c.scopeHash)&&pos(c.isolatedRunId),
+    'EMENDA-N17-C':isolated&&hasText(t.author)&&!['contaos9999','edivan5002'].includes(t.author.toLowerCase())&&before.length===2&&new Set(before.map(v=>v.login.toLowerCase())).size===2&&retained&&rev.authorizationOnly===true&&before.some(v=>v.id===rev.revokedReviewId)&&pos(rev.nativeBlockId)&&sha(rev.groupSha)&&rev.merged===false&&at(rev.requestedAt)<=at(rev.blockedAt)&&at(rev.blockedAt)<=at(rev.effectiveAt),
+  };
+  const issues=Object.entries(predicates).filter(([,v])=>v!==true).map(([id])=>id);
+  return {issues,predicate_count:Object.keys(predicates).length,release:'NO_GO',authenticated:false,scope:'UNAUTHENTICATED_EVIDENCE_PREDICATES_ONLY'};
 }

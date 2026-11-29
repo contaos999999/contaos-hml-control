@@ -191,11 +191,13 @@ def evaluate(contract, evidence):
     else:
         if review.get("head") != evidence.get("head"):
             note("N12", "review signed for different head")
-        if review.get("login") == evidence.get("author") or not nonempty(review.get("login")):
+        review_login = review.get("login")
+        if not nonempty(review_login) or (nonempty(author) and review_login.casefold() == author.casefold()):
             note("N06", "reviewer equals author/unknown")
         if not nonempty(review.get("id")):
             note("N17", "review ID missing")
-    if not isinstance(evidence.get("owner_authorization"), dict) or not evidence["owner_authorization"].get("verified"):
+    if (not isinstance(evidence.get("owner_authorization"), dict)
+            or evidence["owner_authorization"].get("verified") is not True):
         note("N17", "specific owner authorization unverified")
     else:
         auth = evidence["owner_authorization"]
@@ -255,7 +257,7 @@ def evaluate(contract, evidence):
     if event == "merge_group":
         if published.get("sha") != candidate_sha or published.get("state") != "success":
             note("N16", "fresh GitHub App group status absent")
-        if not published.get("verified_origin"):
+        if published.get("verified_origin") is not True:
             note("N13", "publisher integration identity unverified")
 
     if status == "CERTIFIED":

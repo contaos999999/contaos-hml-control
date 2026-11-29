@@ -251,6 +251,17 @@ class MissionSupervisorTests(unittest.TestCase):
         e["publisher"] = {"available": True, "sha": H, "state": "success", "verified_origin": False}
         self.assertIn("N13", codes(mod.evaluate(contract(), e)))
 
+    def test_N13_truthy_origin_does_not_verify_group_publisher(self):
+        e = evidence()
+        e["event"] = "merge_group"
+        e["merge_group"] = {"state": "active", "sha": H, "base": B, "prs": [690]}
+        e["publisher"] = {"available": True, "sha": H, "state": "success", "verified_origin": True}
+        self.assertNotIn("N13", codes(mod.evaluate(contract(), e)))
+        for malformed in ("false", 1, {"verified": True}):
+            with self.subTest(malformed=malformed):
+                e["publisher"]["verified_origin"] = malformed
+                self.assertIn("N13", codes(mod.evaluate(contract(), e)))
+
     def test_N13_wrong_check_integration_rejected(self):
         checks = evidence()["checks"]
         checks[0]["integration_id"] = 777
@@ -273,6 +284,22 @@ class MissionSupervisorTests(unittest.TestCase):
     def test_N17_revoked_specific_authorization_cannot_pass(self):
         e = evidence(); e["owner_authorization"]["revoked"] = True
         self.assertIn("N17", codes(mod.evaluate(contract(), e)))
+
+    def test_N17_truthy_authorization_cannot_use_an_approved_review(self):
+        e = evidence()
+        self.assertNotIn("N17", codes(mod.evaluate(contract(), e)))
+        for malformed in ("false", 1, {"verified": True}):
+            with self.subTest(malformed=malformed):
+                e["owner_authorization"]["verified"] = malformed
+                self.assertIn("N17", codes(mod.evaluate(contract(), e)))
+        self.assertEqual(e["review"]["state"], "APPROVED")
+
+    def test_N06_review_login_case_does_not_create_separate_authority(self):
+        e = evidence()
+        self.assertNotIn("N06", codes(mod.evaluate(contract(), e)))
+        e["review"]["login"] = e["author"].upper()
+        issues = mod.evaluate(contract(), e)["issues"]
+        self.assertIn({"code": "N06", "detail": "reviewer equals author/unknown"}, issues)
 
     def test_N17_approved_review_does_not_replace_authorization(self):
         e = evidence(); e["owner_authorization"] = {"verified": False}
