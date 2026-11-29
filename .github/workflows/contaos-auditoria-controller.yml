@@ -73,7 +73,7 @@ jobs:
           INPUT_PREAUDIT_BASE: ${{ github.event.pull_request.base.sha || '' }}
         run: |
           set -euo pipefail
-          node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL INCREMENTAL admits eligible records without final certification$' scripts/p0-rca-impact-gate.test.mjs
+          node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL INCREMENTAL (admits eligible records without final certification|authenticates only successful operational jobs without final approval)$' scripts/p0-rca-impact-gate.test.mjs
       - name: P0 FULL_PROTOCOL source pins fail-fast
         shell: bash
         run: |
