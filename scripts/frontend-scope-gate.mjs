@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { readDelivery, validateDelivery } from "./delivery-scope.mjs";
+import { P0 } from "./p0-version-order-gate.mjs";
 
 /**
- * ADR-DEV-002. CI posterior ao push; não substitui branch protection.
- * Proíbe mudanças de backend e exige PLAN validado em commit anterior ao BUILD.
+ * Verifica a fronteira frontend/backend e o escopo da entrega.
+ * Continua aceitando PLAN legado para PRs abertas e casos de autorização material.
  */
 const TYPES = "src/integrations/supabase/types.ts";
 const CERTIFIED_TYPES = "8ea7750b75fd9d76b29c36ce7613392e3ab65e19";
@@ -96,7 +98,7 @@ if (EVENT === "pull_request") {
   }
   base = git("merge-base", base, diffHead);
 }
-const changed = git("diff", "--name-only", "--diff-filter=ACMRD", base, diffHead)
+const changed = git("diff", "--name-only", "--no-renames", base, diffHead)
   .split("\n")
   .filter(Boolean);
 
@@ -138,8 +140,16 @@ const sourcePaths = changed.filter(
       "tailwind.config.ts",
     ].includes(path),
 );
+const delivery = readDelivery(changed);
+if (delivery) {
+  const catalog = JSON.parse(git("show", base + ":" + P0));
+  const protectedPlan = JSON.parse(git("show", base + ":" + PLAN));
+  errors.push(
+    ...validateDelivery(delivery, changed, catalog, protectedPlan.arquivos_restritos_por_pr),
+  );
+}
 let planRef = base;
-if (EVENT === "pull_request" && sourcePaths.length) {
+if (!delivery && EVENT === "pull_request" && sourcePaths.length) {
   const commits = git("rev-list", "--first-parent", "--reverse", base + ".." + diffHead)
     .split("\n")
     .filter(Boolean);
@@ -152,7 +162,7 @@ if (EVENT === "pull_request" && sourcePaths.length) {
     }
   }
 }
-if (sourcePaths.length) {
+if (!delivery && sourcePaths.length) {
   // A restrição pertence à base resolvida do diff, mesmo se o PLAN
   // pré-BUILD ou HEAD remover/trocar o mapa ou ampliar a allowlist.
   let restrictions = {};
@@ -402,7 +412,7 @@ console.log(
     changed.length +
     " arquivos modificados; " +
     sourcePaths.length +
-    " do aplicativo sob PLAN prevalidado; " +
+    (delivery ? " do aplicativo no escopo da entrega; " : " do aplicativo no PLAN legado; ") +
     (restoredTypes ? "recuperação do blob types.ts certificado" : "nenhuma mudança backend"),
 );
 console.log(

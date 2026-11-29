@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readDelivery, validateDelivery } from "./delivery-scope.mjs";
+
+const file = "src/routes/desfechos.tsx";
+const path = "docs/frontend/entregas/linha-do-tempo.json";
+const catalog = {
+  blocos: [
+    { versao: "V2", regular_ids: ["77"] },
+    { versao: "V3", regular_ids: ["50"] },
+  ],
+};
+const delivery = {
+  schema: "contaos.entrega-frontend.v1",
+  versao: "V2",
+  regulares: ["77"],
+  objetivo: "Exibir a linha do tempo",
+  arquivos: [file],
+  risco: "ROTINA",
+  dependencias: "Contrato da linha do tempo integrado",
+  testes: ["Renderizar histórico"],
+};
+
+test("usa o plano do próprio diff e mantém as entregas anteriores compatíveis", () => {
+  assert.equal(readDelivery([file]), null);
+  const plan = readDelivery([file, path], () => JSON.stringify(delivery));
+  assert.deepEqual(validateDelivery(plan, [file, path], catalog), []);
+  assert.throws(() => readDelivery([path, "docs/frontend/entregas/outra.json"]));
+});
+
+test("permite planejar entrega de versão seguinte pelos requisitos de seu bloco", () => {
+  assert.deepEqual(
+    validateDelivery({ ...delivery, versao: "V3", regulares: ["50"] }, [file], catalog),
+    [],
+  );
+  assert.notEqual(validateDelivery({ ...delivery, versao: "V3" }, [file], catalog).length, 0);
+});
+
+test("mantém escopo, reserva de caminhos e aprovação de identidade visual", () => {
+  assert.notEqual(validateDelivery(delivery, ["src/outro.ts"], catalog).length, 0);
+  assert.notEqual(validateDelivery(delivery, [file], catalog, { [file]: 690 }).length, 0);
+  for (const blocked of ["src/integrations/supabase/types.ts", "src/styles.css", "src/../.env"]) {
+    assert.notEqual(
+      validateDelivery({ ...delivery, arquivos: [blocked] }, [blocked], catalog).length,
+      0,
+    );
+  }
+});
+
+test("eleva escopo sensível e exige causa e impacto materiais", () => {
+  const auth = "src/routes/auth/session.tsx";
+  const regression = "src/routes/auth/session.test.tsx";
+  const plan = { ...delivery, arquivos: [auth] };
+  assert.notEqual(validateDelivery(plan, [auth], catalog).length, 0);
+  assert.notEqual(validateDelivery({ ...plan, risco: "MATERIAL" }, [auth], catalog).length, 0);
+  const analyzed = {
+    ...plan,
+    risco: "MATERIAL",
+    causa: "A sessão expirava antes da confirmação",
+    impacto: "Login",
+  };
+  assert.notEqual(validateDelivery(analyzed, [auth], catalog).length, 0);
+  assert.deepEqual(
+    validateDelivery({ ...analyzed, arquivos: [auth, regression] }, [auth, regression], catalog),
+    [],
+  );
+});

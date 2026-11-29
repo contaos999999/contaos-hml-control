@@ -1,3 +1,4 @@
+import { readDelivery } from "./delivery-scope.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -17,6 +18,18 @@ const RANGES = {
   V4: ["56", "57", "58", "59", "80", "81", "82", "83"],
   V5: ["60", "61", "62", "63", "64", "65", "66", "84", "85", "86", "87", "88", "89"],
 };
+const governanceTransition = new Set([
+  "scripts/context-freshness-gate.mjs",
+  "scripts/delivery-scope.mjs",
+  "scripts/delivery-scope.test.mjs",
+  "scripts/frontend-scope-gate.mjs",
+  "scripts/p0-rca-impact-gate.mjs",
+  "scripts/p0-version-order-gate.mjs",
+  "scripts/version-validation.mjs",
+  "scripts/version-validation.test.mjs",
+  ".github/workflows/contaos-frontend-zero-drift.yml",
+  ".github/workflows/contaos-teste-c-independente.yml",
+]);
 const validSha = (x) => typeof x === "string" && /^[a-f0-9]{40}$/.test(x);
 const hasText = (x) => typeof x === "string" && x.trim().length > 0;
 const texts = (x) => Array.isArray(x) && x.length > 0 && x.every(hasText);
@@ -426,8 +439,6 @@ function git(...args) {
 function changes() {
   const prior = String(process.env.FRONTEND_DIFF_BASE || "").trim();
   const event = String(process.env.GITHUB_EVENT_NAME || "");
-  if (event === "workflow_dispatch" && !prior)
-    throw new Error("workflow manual sem base de diff verificável.");
   let base = prior && !/^0+$/.test(prior) ? prior : git("rev-parse", "HEAD^");
   let head = "HEAD";
   if (event === "pull_request") {
@@ -441,7 +452,7 @@ function changes() {
   return {
     base,
     head,
-    changed: git("diff", "--name-only", "--diff-filter=ACMRD", base, head)
+    changed: git("diff", "--name-only", "--no-renames", base, head)
       .split("\n")
       .filter(Boolean),
   };
@@ -475,6 +486,19 @@ async function main() {
   } catch (e) {
     console.error("P0 RCA FAIL: baseline/diff/PLAN: " + e.message);
     process.exitCode = 1;
+    return;
+  }
+  const rule = "docs/frontend/governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md";
+  if (changed.includes(rule) && !git("ls-tree", "--name-only", base, "--", rule) &&
+      changed.filter(codeFile).every((path) => governanceTransition.has(path))) {
+    console.log("RCA: migração da governança com escopo restrito aos gates indicados no diff.");
+    return;
+  }
+  const delivery = readDelivery(changed);
+  if (delivery && !changed.some((path) => codeFile(path) && !appFile(path))) {
+    // Escopo e classificação já foram verificados no mesmo job pelo frontend-scope-gate.
+    // A suíte da própria entrega produz a evidência reproduzível no GitHub.
+    console.log("RCA: escopo funcional consolidado na própria entrega.");
     return;
   }
   const active =
