@@ -1,5 +1,7 @@
 # ADR-DEV-002 — Rito obrigatório PROMPT → PLAN → VALIDAÇÃO → BUILD → TESTE C
 
+> Histórico. Para entregas novas, o rito vigente está na [governança de desenvolvimento](governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). As definições funcionais, dependências materiais e evidências originais continuam aplicáveis em seu escopo.
+
 **Status:** APROVADA pelo responsável pelo ContaOS 4.1 · **Data:** 03/11/2026 · **Escopo:** somente frontend.
 
 ## Invariantes antes de qualquer ação

@@ -1,3 +1,13 @@
+## Continuidade da V2 · 29/11/2026
+
+- Última posição lida no GitHub antes da mudança: backend `32c5595c7af27436b20502b10fc67b7908ca811d` e frontend `086b9337a66419a6ecf7e91d0168000204a9a333`. O backend integrou o transporte CODE em #259. O frontend integrou o checkpoint fiscal em #873.
+- A [PR #261 do backend](https://github.com/contaos999999/develop/pull/261) integrou a nova governança em `cf5f97036532efcccfde04fdf187b30d752c1751`, com [CI aprovado](https://github.com/contaos999999/develop/actions/runs/46275550625) e [revisão assistida](https://github.com/contaos999999/develop/pull/261#pullrequestreview-6103428965). O snapshot de contexto do frontend foi atualizado com os blobs da main integrada.
+- O BUILD 77A já está integrado no backend por #254, merge `4828191c9399135b4f0700be2a7e5abd4597ae7b`. Próxima atividade funcional: confirmar versão da migração e paridade em HML, concluir as verificações operacionais de 77A e implementar 77B. A V2 requer homologação consolidada após a integração funcional.
+- Fiscal Universal #690 segue como histórico aberto. O [snapshot fiscal](auditorias/fiscal-universal/LOTE_OPERACIONAL_217_SNAPSHOT_20261129.json) conserva 217 pares e 434 vínculos. A certificação semântica histórica permanece `INCONCLUSIVE`. O escopo material entra nas suítes de desenvolvimento conforme a [governança vigente](governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md).
+- Após merge, consulte o resumo de validação no GitHub Actions para os SHAs testados e os resultados. Produção `NO-GO`.
+
+## Registros históricos de retomada
+
 ## Situação atual · V2 CODE, próximo regular 46 · 26/11/2026
 
 Os regulares 44 e 45 e seus recibos estão integrados. [BUILD 45 #832](https://github.com/contaos999999/contaos-hml-control/pull/832), merge `423869bf317fcae4e98acb659ca818c372cbaf8d`, revisão 6078585220 no HEAD exato e Teste C 45869787335 com oito casos do ciclo e regressão V2-01. [Recibo #833](https://github.com/contaos999999/contaos-hml-control/pull/833), merge `b372f481c67156d429cbe9fb738990493a924cc7`, revisão 6078619814 e leitura na main.
