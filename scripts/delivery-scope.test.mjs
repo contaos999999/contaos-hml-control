@@ -36,6 +36,13 @@ test("permite planejar entrega de versão seguinte pelos requisitos de seu bloco
   assert.notEqual(validateDelivery({ ...delivery, versao: "V3" }, [file], catalog).length, 0);
 });
 
+test("aceita rota parametrizada existente e caminho de árvore gerada no mesmo escopo", () => {
+  const route = "src/routes/competencias_.$id_.linha-do-tempo-externa.tsx";
+  const generated = "src/routeTree.gen.ts";
+  const paths = [route, generated];
+  assert.deepEqual(validateDelivery({ ...delivery, arquivos: paths }, paths, catalog), []);
+});
+
 test("mantém escopo, reserva de caminhos e aprovação de identidade visual", () => {
   assert.notEqual(validateDelivery(delivery, ["src/outro.ts"], catalog).length, 0);
   assert.notEqual(validateDelivery(delivery, [file], catalog, { [file]: 690 }).length, 0);

@@ -16,7 +16,7 @@ const sensitivePath =
 const text = (value) => typeof value === "string" && value.trim().length > 0;
 const literalPath = (value) =>
   typeof value === "string" &&
-  value.split("/").every((part) => /^[\w.-]+$/.test(part) && ![".", ".."].includes(part));
+  value.split("/").every((part) => /^[\w.$-]+$/.test(part) && ![".", ".."].includes(part));
 
 export function isAppPath(path) {
   return appRoot.test(path) || frontendConfig.has(path);

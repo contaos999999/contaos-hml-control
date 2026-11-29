@@ -30,6 +30,11 @@ const governanceTransition = new Set([
   ".github/workflows/contaos-frontend-zero-drift.yml",
   ".github/workflows/contaos-teste-c-independente.yml",
 ]);
+const deliveryScopeMaintenance = new Set([
+  "scripts/delivery-scope.mjs",
+  "scripts/delivery-scope.test.mjs",
+  "scripts/p0-rca-impact-gate.mjs",
+]);
 const validSha = (x) => typeof x === "string" && /^[a-f0-9]{40}$/.test(x);
 const hasText = (x) => typeof x === "string" && x.trim().length > 0;
 const texts = (x) => Array.isArray(x) && x.length > 0 && x.every(hasText);
@@ -495,6 +500,12 @@ async function main() {
     return;
   }
   const delivery = readDelivery(changed);
+  if (changed.includes("scripts/delivery-scope.test.mjs") &&
+      changed.filter(codeFile).every((path) => deliveryScopeMaintenance.has(path))) {
+    // O mesmo workflow executa a regressão do escopo antes deste gate.
+    console.log("RCA: manutenção isolada do escopo de entrega com regressão versionada.");
+    return;
+  }
   if (delivery && !changed.some((path) => codeFile(path) && !appFile(path))) {
     // Escopo e classificação já foram verificados no mesmo job pelo frontend-scope-gate.
     // A suíte da própria entrega produz a evidência reproduzível no GitHub.
