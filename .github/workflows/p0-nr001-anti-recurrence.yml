@@ -2,6 +2,8 @@ name: ContaOS P0-NR-001 Anti-Reincidencia
 on:
   pull_request:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -30,9 +32,121 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: P0-ABS — 20 negativos do contexto de fila
+        run: node --test scripts/ci/merge-group-context.test.mjs
+      - name: P0-ABS — validar grupo e PR unica antes do ledger
+        if: github.event_name == 'merge_group'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/merge-group-context.mjs
       - name: Testes negativos de classes conhecidas e falso resolvido
         run: node --test scripts/p0-nr001-gate.test.mjs
       - name: P0-NR-001 ledger com comprovantes reais
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/p0-nr001-gate.mjs
+      - name: P0-ABS — revalidar grupo vivo imediatamente antes do sucesso do job
+        if: github.event_name == 'merge_group'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/merge-group-context.mjs
+
+  p0-material-negative:
+    name: P0 Material Negative Diagnostics
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 690 &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout SHA imutavel
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: P0 MATERIAL PLAN-S3-01 negative witness
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_S3_01: "NEGATIVE"
+        run: |
+          set -euo pipefail
+          sleep 2
+          node --test --test-reporter=tap --test-name-pattern="^P0 MATERIAL ((PLAN-S3-(0[1-9]|10)|PLAN-S31-(05|06|07|08|ATOM-A(18|19|20))|PLAN-S8-01|PLAN-S9-01|EMENDA-(02|04|06|09|11|12|13|14|18)|PLAN-S4-(0[1-9]|1[0-4])|PLAN-S5-(0[2-9]|1[0-8])) NEGATIVE .+ diagnostic|PAIR PLAN-S5-[0-9]{2}[|]PLAN-S5-[0-9]{2} NEGATIVE (diagnostic coexistence|state precedence))$" scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/s3-01-negative.tap"
+          grep -Fqx '# pass 195' "$RUNNER_TEMP/s3-01-negative.tap"
+          grep -Fqx '# fail 0' "$RUNNER_TEMP/s3-01-negative.tap"
+          sleep 2
+
+  p0-material-campaign:
+    name: P0 Material Campaign NEGATIVE
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 690 &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout immutable campaign snapshot
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: P0 MATERIAL Run protected campaign
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_CAMPAIGN: "NEGATIVE"
+        run: |
+          set -euo pipefail
+          sleep 2
+          node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL CAMPAIGN native production$' scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/contaos-material-campaign.tap"
+          grep -Fq 'CONTAOS_MATERIAL_CAMPAIGN_COMPLETE ' "$RUNNER_TEMP/contaos-material-campaign.tap"
+          sleep 2
+
+  p0-material-incremental:
+    name: P0 Material Incremental NEGATIVE
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 690 &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout immutable campaign snapshot
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: P0 MATERIAL Run incremental batch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_INCREMENTAL: "NEGATIVE"
+        run: |
+          set -euo pipefail
+          sleep 2
+          node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL INCREMENTAL native production$' scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/contaos-material-incremental.tap"
+          grep -Fq 'CONTAOS_MATERIAL_INCREMENTAL_COMPLETE ' "$RUNNER_TEMP/contaos-material-incremental.tap"
+          ! grep -Fq 'CONTAOS_MATERIAL_CAMPAIGN_COMPLETE ' "$RUNNER_TEMP/contaos-material-incremental.tap"
+          sleep 2
