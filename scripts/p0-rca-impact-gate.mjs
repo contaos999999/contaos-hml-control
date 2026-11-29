@@ -1093,7 +1093,7 @@ FULL_PROTOCOL_CASES.push(...[
 const FULL_PROTOCOL_GIT_BLOB="5e316c07aab789fefb687cc12ca42149dc58f881";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
   python:"f32d64c189f00ed76bbcbd067216d9fc2c8a3875",
-  rca:"9ff0858a950077e1fae7d8b796b6ee5919c4531d",
+  rca:"5de9fd4fb3710ed79352835f9a56a977044211a9",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic
@@ -2021,6 +2021,51 @@ export function compileProtectedMaterialCampaign(catalog,definitions,registry){
   return {schema:"contaos.material-campaign-plan.v1",head,base,ready,seal,
     policy:MATERIAL_CAMPAIGN_POLICY,shards,pending,claim_count:prepared.size,
     slots:items.size*2,authenticated_witnesses:0};
+}
+
+/** Operational scheduling is distinct from final certification. The full
+ * compiler remains the authority for shape and integrity; no partial result
+ * may produce its final seal or be consumed as a final ledger. */
+export function compileProtectedMaterialIncremental(catalog,definitions,registry){
+  const full=compileProtectedMaterialCampaign(catalog,definitions,registry);
+  const reasons=new Map();
+  const block=(id,reason)=>{
+    if(!reasons.has(id))reasons.set(id,new Set());
+    reasons.get(id).add(reason);
+  };
+  for(const row of full.pending)block(row.id,row.reason);
+  // The final compiler flags the later claimant. For operational admission,
+  // exclude every claimant sharing a normalized narrative, not just the last.
+  for(const field of ["interpretation","counterexample"]){
+    const owners=new Map();
+    for(const d of definitions){
+      const key=semanticNarrativeKey(d.claim[field]);
+      if(!owners.has(key))owners.set(key,[]);
+      owners.get(key).push(d.id);
+    }
+    for(const ids of owners.values())if(ids.length>1)
+      for(const id of ids)block(id,"SEMANTIC_REUSED_"+field.toUpperCase());
+  }
+  const byId=new Map(definitions.map(d=>[d.id,d]));
+  const pending=[],shards=[];
+  for(const shard of catalog.shards){
+    const cases=[];
+    for(const record of shard.records){
+      if(reasons.has(record.id))pending.push({id:record.id,reasons:[...reasons.get(record.id)].sort()});
+      else cases.push(structuredClone(byId.get(record.id)));
+    }
+    if(cases.length)shards.push({id:shard.shard_id,cases});
+  }
+  const eligible_count=shards.reduce((n,s)=>n+s.cases.length,0);
+  const total_records=full.slots/2;
+  if(eligible_count+pending.length!==total_records)throw Error("incremental material partition mismatch");
+  const scope="OPERATIONAL_INCREMENTAL_ONLY";
+  const batch_seal=createHash("sha256").update(semanticCanonicalJson({scope,head:full.head,base:full.base,
+    catalog:catalog.shards.map(s=>[s.shard_id,s.sha256]),shards,pending})).digest("hex");
+  return {schema:"contaos.material-incremental-plan.v1",scope,head:full.head,base:full.base,
+    total_records,slots:full.slots,eligible_count,policy:full.policy,shards,pending,batch_seal,
+    final_ready:full.ready,final_seal:full.seal,authenticated_witnesses:0,
+    semantic_preaudit:"INCONCLUSIVE",semantic_completeness:"INCONCLUSIVE",release:"NO_GO"};
 }
 
 export async function executeProtectedMaterialCase(definition,polarity,registry,snapshot,cache){
