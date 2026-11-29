@@ -400,3 +400,46 @@ jobs:
             fi
             sleep 45
           done
+
+  p0-material-incremental-auth:
+    name: P0 Material Incremental Authentication
+    if: >-
+      github.event_name == 'pull_request_review' &&
+      github.event.pull_request.number == 690 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.review.state == 'commented' &&
+      (github.event.review.user.login == 'contaos9999' || github.event.review.user.login == 'Edivan5002') &&
+      contains(github.event.review.body, 'CONTAOS_AUTHENTICATE_INCREMENTAL_MATERIAL')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact operational snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: P0 MATERIAL Authenticate operational batch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_INCREMENTAL: "AUTHENTICATE"
+          CONTAOS_INCREMENTAL_RECEIPTS_OUTPUT: ${{ runner.temp }}/contaos-incremental-receipts.json
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL INCREMENTAL native authentication$' scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/contaos-material-incremental-auth.tap"
+          grep -Fq 'CONTAOS_MATERIAL_INCREMENTAL_AUTHENTICATED ' "$RUNNER_TEMP/contaos-material-incremental-auth.tap"
+          grep -Fqx '# pass 1' "$RUNNER_TEMP/contaos-material-incremental-auth.tap"
+          grep -Fqx '# fail 0' "$RUNNER_TEMP/contaos-material-incremental-auth.tap"
+      - name: Archive authenticated operational batch (NO_GO)
+        uses: actions/upload-artifact@v4
+        with:
+          name: contaos-material-incremental-receipts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/contaos-incremental-receipts.json
+          if-no-files-found: error
