@@ -8845,3 +8845,38 @@ test('P0 MATERIAL BUILD GIT priority partition and complete local contract compo
   if(process.env.CONTAOS_PRIORITY_BUILD_GIT_OUTPUT)writeFileSync(process.env.CONTAOS_PRIORITY_BUILD_GIT_OUTPUT,JSON.stringify(out,null,2)+'\n');
   console.log('CONTAOS_PRIORITY_BUILD_GIT '+JSON.stringify({...out,rows:undefined,trials:undefined}));
 });
+
+test("P0 MATERIAL INCREMENTAL admits eligible records without final certification",async()=>{
+  const mod=await import("./p0-rca-impact-gate.mjs");
+  const snapshot={base:protectedSourceBase(),head:s3Git("rev-parse","HEAD"),author:"contaos9999"};
+  const {inventory}=materialInventory(snapshot.base);
+  const origin={source:inventory.lines.find(row=>row.path===S3_01_PLAN&&row.line===23),
+    blob:s3Git("rev-parse",snapshot.base+":"+S3_01_CONTRACT),
+    contract:JSON.parse(s3Git("show",snapshot.base+":"+S3_01_CONTRACT))};
+  const {catalog,definitions,registry}=prepareNativeCampaign({snapshot,origin});
+  const full=mod.compileProtectedMaterialCampaign(catalog,definitions,registry);
+  assert.equal(full.slots,19904);assert.equal(full.claim_count,217);
+  assert.equal(full.pending.length,9735);assert.equal(full.ready,false);
+  assert.deepEqual(full.shards,[]);assert.equal(full.seal,null);
+  assert.equal(typeof mod.compileProtectedMaterialIncremental,"function","missing incremental material planner while full gate is correctly blocked");
+  const partial=mod.compileProtectedMaterialIncremental(catalog,definitions,registry);
+  const ids=p=>p.shards.flatMap(s=>s.cases.map(d=>d.id));
+  assert.equal(partial.total_records,9952);assert.equal(partial.slots,19904);
+  assert.equal(partial.eligible_count,217);assert.equal(partial.pending.length,9735);
+  assert.equal(new Set(ids(partial)).size,217);assert.deepEqual([...ids(partial)].sort(),definitions.map(d=>d.id).sort());
+  assert.equal(partial.final_ready,false);assert.equal(partial.final_seal,null);
+  assert.equal(partial.release,"NO_GO");assert.equal(partial.authenticated_witnesses,0);
+  assert.match(partial.batch_seal,/^[a-f0-9]{64}$/);
+  assert.equal(mod.compileProtectedMaterialIncremental(catalog,definitions,registry).batch_seal,partial.batch_seal);
+  const duplicate=[...definitions];duplicate[1]={...duplicate[1],claim:{...duplicate[1].claim,interpretation:duplicate[0].claim.interpretation}};
+  const conflict=mod.compileProtectedMaterialIncremental(catalog,duplicate,registry);
+  assert.equal(conflict.eligible_count,215);assert.ok(!ids(conflict).includes(duplicate[0].id)&&!ids(conflict).includes(duplicate[1].id));
+  const empty=mod.compileProtectedMaterialIncremental(catalog,[],registry);
+  assert.equal(empty.eligible_count,0);assert.equal(empty.pending.length,9952);assert.deepEqual(empty.shards,[]);
+  const malformed=structuredClone(catalog);malformed.shards[0].sha256="0".repeat(64);
+  assert.throws(()=>mod.compileProtectedMaterialIncremental(malformed,definitions,registry),/invalid protected shard/);
+  const diagnostic=new Map([...registry].map(([name,op])=>[name,{...op,scope:"DIAGNOSTIC"}]));
+  assert.equal(mod.compileProtectedMaterialIncremental(catalog,definitions,diagnostic).eligible_count,0);
+  assert.throws(()=>mod.compileProtectedMaterialIncremental(catalog,[...definitions,definitions[0]],registry),/duplicate/);
+  assert.deepEqual(mod.compileProtectedMaterialCampaign(catalog,definitions,registry),full);
+});
