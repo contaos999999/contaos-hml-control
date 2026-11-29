@@ -8927,3 +8927,94 @@ test("P0 MATERIAL INCREMENTAL authenticates only successful operational jobs wit
   await assert.rejects(p.collectIncrementalWitnesses([claim],{...runs,NEGATIVE:runs.POSITIVE}),/distinct/);
   await assert.rejects(p.collectIncrementalWitnesses([{...claim,definition:"tampered"}],runs),/claim/);
 });
+
+const INCREMENTAL_NATIVE_PRODUCERS=Object.fromEntries(["POSITIVE","NEGATIVE"].map(p=>[p,{
+  workflow:CAMPAIGN_NATIVE_PRODUCERS[p].workflow,job:"P0 Material Incremental "+p,step:"P0 MATERIAL Run incremental batch",
+}]));
+const incrementalNativeMode=process.env.CONTAOS_MATERIAL_INCREMENTAL;
+if(["POSITIVE","NEGATIVE"].includes(incrementalNativeMode)){
+  test("P0 MATERIAL INCREMENTAL native production",{concurrency:8},async(t)=>{
+    const {compileProtectedMaterialIncremental,executeProtectedMaterialCase}=await import("./p0-rca-impact-gate.mjs");
+    const polarity=incrementalNativeMode;
+    const {snapshot,origin,...receipt}=await s3BatchProducerContext(polarity,INCREMENTAL_NATIVE_PRODUCERS);
+    const {catalog,definitions,registry}=prepareNativeCampaign({snapshot,origin});
+    const plan=compileProtectedMaterialIncremental(catalog,definitions,registry);
+    assert.ok(plan.eligible_count>0,"no eligible operational records");
+    assert.equal(plan.eligible_count+plan.pending.length,plan.total_records);
+    assert.equal(plan.slots,19904);assert.equal(plan.release,"NO_GO");
+    const cache=new Map(),emitted=new Set();
+    await Promise.all(plan.shards.map(shard=>t.test(shard.id,async(shardTest)=>{
+      for(const definition of shard.cases){
+        const test_name="P0 MATERIAL OPERATIONAL "+polarity+" "+definition.id;
+        await shardTest.test(test_name,async()=>{
+          const observed=await executeProtectedMaterialCase(definition,polarity,registry,snapshot,cache);
+          assert.equal(emitted.has(definition.id),false,"duplicate operational obligation");
+          emitted.add(definition.id);
+          console.log("CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify({
+            schema:"contaos.semantic-witness.v1",record_id:definition.id,polarity,...receipt,
+            release_stage:"PRE_PROD",test_name,...observed,
+          }));
+        });
+      }
+    })));
+    assert.equal(emitted.size,plan.eligible_count);
+    assert.deepEqual(await s3Snapshot(),snapshot);
+    console.log("CONTAOS_MATERIAL_INCREMENTAL_COMPLETE "+JSON.stringify({
+      scope:plan.scope,head:plan.head,base:plan.base,polarity,batch_seal:plan.batch_seal,
+      records:emitted.size,pending:plan.pending.length,total_records:plan.total_records,slots:plan.slots,
+      semantic_completeness:"INCONCLUSIVE",release:"NO_GO",
+    }));
+  });
+}
+if(incrementalNativeMode==="AUTHENTICATE"){
+  test("P0 MATERIAL INCREMENTAL native authentication",async()=>{
+    const {compileProtectedMaterialIncremental}=await import("./p0-rca-impact-gate.mjs");
+    assert.equal(process.env.GITHUB_EVENT_NAME,"pull_request_review");
+    const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8"));
+    const snapshot=await s3Snapshot(),{head,base}=snapshot;
+    assert.equal(event.pull_request.number,690);assert.equal(event.pull_request.head.sha,head);assert.equal(event.pull_request.base.sha,base);
+    assert.equal(s3Git("rev-parse","HEAD^{tree}"),s3Git("rev-parse",head+"^{tree}"));
+    const origin=await s3ProtectedContract(base,head);
+    const {catalog,definitions,registry}=prepareNativeCampaign({snapshot,origin});
+    const plan=compileProtectedMaterialIncremental(catalog,definitions,registry);
+    assert.ok(plan.eligible_count>0);
+    const claims=plan.shards.flatMap(s=>s.cases.map(d=>d.claim));
+    const listing=await s3Api("/actions/runs?event=pull_request&head_sha="+head+"&per_page=100");
+    assert.equal(listing.total_count,listing.workflow_runs.length);
+    const refs={},digests={};
+    for(const polarity of ["POSITIVE","NEGATIVE"]){
+      const producer=INCREMENTAL_NATIVE_PRODUCERS[polarity];
+      const candidates=listing.workflow_runs.filter(r=>r.event==="pull_request"&&r.head_sha===head&&r.status==="completed"&&
+        ["success","failure"].includes(r.conclusion)&&r.path===producer.workflow&&
+        r.pull_requests.some(p=>p.number===690&&p.head.sha===head&&p.base.sha===base)).sort((a,b)=>b.id-a.id);
+      for(const run of candidates){
+        const jobs=await s3Api("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs?per_page=100");
+        assert.equal(jobs.total_count,jobs.jobs.length);
+        const hits=jobs.jobs.filter(j=>j.name===producer.job&&j.conclusion==="success"&&j.status==="completed"&&
+          j.steps.some(s=>s.name===producer.step&&s.conclusion==="success"));
+        if(!hits.length)continue;
+        assert.equal(hits.length,1);
+        const raw=await s3Api("/actions/jobs/"+hits[0].id+"/logs",true);
+        const marker="CONTAOS_MATERIAL_INCREMENTAL_COMPLETE ";
+        const summaries=raw.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d{2}-\d{2}T[^\s]+Z /,"")
+          .replace(/\x1b\[[0-9;]*m/g,"").trim().replace(/^# /,"")).filter(x=>x.startsWith(marker)).map(x=>JSON.parse(x.slice(marker.length)));
+        assert.equal(summaries.length,1,"ambiguous operational batch seal");
+        assert.deepEqual(summaries[0],{scope:plan.scope,head,base,polarity,batch_seal:plan.batch_seal,
+          records:plan.eligible_count,pending:plan.pending.length,total_records:plan.total_records,slots:plan.slots,
+          semantic_completeness:"INCONCLUSIVE",release:"NO_GO"});
+        refs[polarity]={id:run.id,attempt:run.run_attempt};digests[polarity]=createHash("sha256").update(raw).digest("hex");
+        break;
+      }
+      assert.ok(refs[polarity],"no completed successful operational producer for "+polarity);
+    }
+    const provider=await createSemanticGithubEvidenceProvider({head,base});
+    const result=await provider.collectIncrementalWitnesses(claims,refs);
+    assert.equal(result.records.length,plan.eligible_count);assert.equal(result.authenticated_witnesses,plan.eligible_count*2);
+    assert.ok(result.records.every(r=>r.witness.log_sha256===digests.POSITIVE&&r.negative_witness.log_sha256===digests.NEGATIVE));
+    assert.deepEqual(await s3Snapshot(),snapshot);
+    const report={...result,batch_seal:plan.batch_seal,total_records:plan.total_records,pending:plan.pending.length,producer_runs:refs};
+    assert.ok(process.env.CONTAOS_INCREMENTAL_RECEIPTS_OUTPUT);
+    writeFileSync(process.env.CONTAOS_INCREMENTAL_RECEIPTS_OUTPUT,JSON.stringify(report,null,2)+"\n",{flag:"wx"});
+    console.log("CONTAOS_MATERIAL_INCREMENTAL_AUTHENTICATED "+JSON.stringify({...report,records:report.records.length}));
+  });
+}
