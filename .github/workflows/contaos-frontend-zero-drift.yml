@@ -165,3 +165,36 @@ jobs:
           node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL CAMPAIGN native production$' scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/contaos-material-campaign.tap"
           grep -Fq 'CONTAOS_MATERIAL_CAMPAIGN_COMPLETE ' "$RUNNER_TEMP/contaos-material-campaign.tap"
           sleep 2
+
+  p0-material-incremental:
+    name: P0 Material Incremental POSITIVE
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 690 &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout immutable campaign snapshot
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: P0 MATERIAL Run incremental batch
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTAOS_MATERIAL_INCREMENTAL: "POSITIVE"
+        run: |
+          set -euo pipefail
+          sleep 2
+          node --test --test-reporter=tap --test-name-pattern='^P0 MATERIAL INCREMENTAL native production$' scripts/p0-rca-impact-gate.test.mjs | tee "$RUNNER_TEMP/contaos-material-incremental.tap"
+          grep -Fq 'CONTAOS_MATERIAL_INCREMENTAL_COMPLETE ' "$RUNNER_TEMP/contaos-material-incremental.tap"
+          ! grep -Fq 'CONTAOS_MATERIAL_CAMPAIGN_COMPLETE ' "$RUNNER_TEMP/contaos-material-incremental.tap"
+          sleep 2
