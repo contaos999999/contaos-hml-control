@@ -1093,7 +1093,7 @@ FULL_PROTOCOL_CASES.push(...[
 const FULL_PROTOCOL_GIT_BLOB="5e316c07aab789fefb687cc12ca42149dc58f881";
 const FULL_PROTOCOL_REVIEWED_SUITE_BLOBS=Object.freeze({
   python:"f32d64c189f00ed76bbcbd067216d9fc2c8a3875",
-  rca:"5de9fd4fb3710ed79352835f9a56a977044211a9",
+  rca:"ae5452871dd94aaaa4e4f2db4b611d6e8d02f2c1",
   queue:"534cb078de0abf63b8c5235724332333bbda56bd",
 });
 // A passing name without its reviewed test body does not establish semantic
@@ -2739,6 +2739,14 @@ const SEMANTIC_PRODUCERS=Object.freeze({
     workflow:".github/workflows/p0-nr001-anti-recurrence.yml",
     sources:["scripts/p0-rca-impact-gate.test.mjs"],
     polarity:"NEGATIVE"},
+  "P0 Material Incremental POSITIVE":{
+    workflow:".github/workflows/contaos-frontend-zero-drift.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs"],
+    step:"P0 MATERIAL Run incremental batch",polarity:"POSITIVE",incremental:true},
+  "P0 Material Incremental NEGATIVE":{
+    workflow:".github/workflows/p0-nr001-anti-recurrence.yml",
+    sources:["scripts/p0-rca-impact-gate.test.mjs"],
+    step:"P0 MATERIAL Run incremental batch",polarity:"NEGATIVE",incremental:true},
   "P0 Material Campaign POSITIVE":{
     workflow:".github/workflows/contaos-frontend-zero-drift.yml",
     sources:["scripts/p0-rca-impact-gate.test.mjs"],
@@ -2847,13 +2855,13 @@ export async function createSemanticGithubEvidenceProvider({
   };
   const checkContext=context=>context?.base===base&&
     context.release_stage==="PRE_PROD"&&context.modality==="ASSISTED_PRE_PROD";
-  const producerRunMatches=(run,id,attempt)=>run?.id===id&&
+  const producerRunMatches=(run,id,attempt,incremental=false)=>run?.id===id&&
     run.head_sha===head&&run.run_attempt===attempt&&
-    run.status==="completed"&&run.conclusion==="success"&&
+    run.status==="completed"&&(run.conclusion==="success"||(incremental&&run.conclusion==="failure"))&&
     run.event==="pull_request"&&run.head_branch==="build/p0-abs-fiscal-universal"&&
     run.repository?.full_name===REPO&&
     run.pull_requests?.some(x=>x.number===690&&x.head?.sha===head&&x.base?.sha===base);
-  const authenticateWitness=async(w,actualHead,id,kind,context)=>{
+  const authenticateWitnessInternal=async(w,actualHead,id,kind,context,incremental=false)=>{
     try{
       if(!checkContext(context)||actualHead!==head||!w||
         !["POSITIVE","NEGATIVE"].includes(kind)||!hasText(id)||
@@ -2873,10 +2881,10 @@ export async function createSemanticGithubEvidenceProvider({
         once(jobs,w.job_id,()=>getJob(w.job_id)),
       ]);
       const producer=SEMANTIC_PRODUCERS[job?.name];
-      if(!producer||!producer.sources.includes(w.source_path)||
+      if(!producer||Boolean(producer.incremental)!==incremental||!producer.sources.includes(w.source_path)||
         (producer.polarity&&producer.polarity!==kind)||
         (producer.step&&producer.step!==w.step_name)||
-        !producerRunMatches(run,w.run_id,w.run_attempt)||run.path!==producer.workflow||
+        !producerRunMatches(run,w.run_id,w.run_attempt,incremental)||run.path!==producer.workflow||
         job.id!==w.job_id||job.run_id!==w.run_id||job.head_sha!==head||
         job.status!=="completed"||job.conclusion!=="success"||
         !Array.isArray(job.steps)||job.steps.filter(x=>x.name===w.step_name&&
@@ -2904,7 +2912,7 @@ export async function createSemanticGithubEvidenceProvider({
   };
   // Read native logs to discover receipts. The submitted ledger supplies
   // propositions and the two execution identities, never log contents.
-  const collectWitnesses=async(claims,producerRuns)=>{
+  const collectWitnessesInternal=async(claims,producerRuns,incremental=false)=>{
     const pols=["POSITIVE","NEGATIVE"];
     if(!Array.isArray(claims)||!claims.length||claims.length>9952)
       throw Error("invalid material claim count");
@@ -2924,16 +2932,17 @@ export async function createSemanticGithubEvidenceProvider({
     const collectPolarity=async polarity=>{
       const {id,attempt}=producerRuns[polarity];
       const run=await once(runs,id,()=>getRun(id));
-      if(!producerRunMatches(run,id,attempt))throw Error("material producer run rejected: "+id);
+      if(!producerRunMatches(run,id,attempt,incremental))throw Error("material producer run rejected: "+id);
       const attemptJobs=await once(attempts,id+":"+attempt,()=>getAttempt(id,attempt));
       if(!Array.isArray(attemptJobs?.jobs)||attemptJobs.total_count!==attemptJobs.jobs.length||
          new Set(attemptJobs.jobs.map(job=>job?.id)).size!==attemptJobs.jobs.length)
         throw Error("incomplete or duplicate material producer jobs: "+id);
       const trusted=attemptJobs.jobs.filter(job=>job?.status==="completed"&&
-        job.conclusion==="success"&&SEMANTIC_PRODUCERS[job.name]?.workflow===run.path);
+        job.conclusion==="success"&&SEMANTIC_PRODUCERS[job.name]?.workflow===run.path&&
+        Boolean(SEMANTIC_PRODUCERS[job.name]?.incremental)===incremental);
       const campaign=trusted.filter(job=>SEMANTIC_PRODUCERS[job.name].campaign);
-      const eligible=claims.length===9952?campaign:trusted;
-      if(claims.length===9952&&eligible.length!==1)
+      const eligible=incremental?trusted.filter(job=>SEMANTIC_PRODUCERS[job.name].polarity===polarity):claims.length===9952?campaign:trusted;
+      if((incremental||claims.length===9952)&&eligible.length!==1)
         throw Error("missing or ambiguous full campaign job: "+id);
       const index=new Map();
       // Limit concurrent reads without serializing each individual claim.
@@ -2955,8 +2964,8 @@ export async function createSemanticGithubEvidenceProvider({
       for(let offset=0;offset<entries.length;offset+=8){
         const batch=entries.slice(offset,offset+8);
         const verified=await Promise.all(batch.map(([claimId,claim_sha256])=>
-          authenticateWitness(index.get(claimId),head,claimId,polarity,
-            {base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256})));
+          authenticateWitnessInternal(index.get(claimId),head,claimId,polarity,
+            {base,release_stage:"PRE_PROD",modality:"ASSISTED_PRE_PROD",claim_sha256},incremental)));
         const failed=verified.indexOf(false);
         if(failed!==-1)throw Error("material receipt not authenticated for "+polarity+" claim: "+batch[failed][0]);
       }
@@ -3012,7 +3021,19 @@ export async function createSemanticGithubEvidenceProvider({
       return true;
     }catch{return false;}
   };
-  return {authenticateWitness,authenticateAssisted,collectWitnesses,readback};
+  const authenticateWitness=(w,actualHead,id,kind,context)=>authenticateWitnessInternal(w,actualHead,id,kind,context);
+  const collectWitnesses=(claims,producerRuns)=>collectWitnessesInternal(claims,producerRuns);
+  // An operational batch is never a final ledger. Only explicitly named,
+  // successful producer jobs in completed runs qualify; the final consumer
+  // retains its success-only run and original producer restrictions.
+  const collectIncrementalWitnesses=async(claims,producerRuns)=>{
+    const records=await collectWitnessesInternal(claims,producerRuns,true);
+    if(!await readback())throw Error("SEMANTIC_INCREMENTAL_POST_READBACK_CHANGED");
+    return {schema:"contaos.material-incremental-receipts.v1",scope:"OPERATIONAL_INCREMENTAL_ONLY",
+      head,base,records,authenticated_witnesses:records.length*2,semantic_preaudit:"INCONCLUSIVE",
+      semantic_completeness:"INCONCLUSIVE",release:"NO_GO"};
+  };
+  return {authenticateWitness,authenticateAssisted,collectWitnesses,collectIncrementalWitnesses,readback};
 }
 
 /** Diagnostic consumer for a real, separately produced material ledger.
