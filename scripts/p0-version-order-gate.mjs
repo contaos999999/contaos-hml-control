@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { isAppPath, readDelivery } from "./delivery-scope.mjs";
 
 export const P0 = "docs/frontend/governanca/P0_ORDEM_POR_VERSAO_4_1.json";
 export const V1_INTEGRATION_RECEIPT =
@@ -241,7 +242,7 @@ export function validateIntegrationReceipts(m, plan, changed = [], fileExists = 
 }
 
 /** Valida conteúdo, ordem e prova declarada, sem inventar evidência operacional. */
-export function validateP0(m, plan, changed = [], fileExists = existsSync) {
+export function validateP0(m, plan, changed = [], fileExists = existsSync, delivery = null) {
   const errors = [];
   const err = (s) => errors.push(s);
   if (m?.schema !== "contaos.p0.version-first.v1" ||
@@ -324,7 +325,7 @@ export function validateP0(m, plan, changed = [], fileExists = existsSync) {
   const planId = String(plan?.prompt_id || "").padStart(2, "0");
   if (!/^\d{2}$/.test(planId) || Number(planId) > 99) {
     err("PLANO_ATIVO sem regular válido 00–99.");
-  } else if (Number(planId) >= 43) {
+  } else if (Number(planId) >= 43 && !delivery) {
     // Após integrar um BUILD, o manifesto do PLAN antigo pode continuar ativo
     // durante o registro documental do recibo. Nunca permite saltar o próximo.
     const oldReceipt = seen?.includes(planId);
@@ -337,6 +338,7 @@ export function validateP0(m, plan, changed = [], fileExists = existsSync) {
   }
   // Bloqueia PLAN de versão futura mesmo antes de editar PLANO_ATIVO.
   for (const path of changed) {
+    if (delivery && isAppPath(path)) continue;
     const match = /(?:^|\/)PROMPT[_-]?(\d{1,2})(?:[_-]|\.)/i.exec(path);
     if (!match || !/(?:^|\/)(?:docs\/frontend\/planos|src|scripts\/testc)\//.test(path))
       continue;
@@ -352,7 +354,10 @@ export function validateP0(m, plan, changed = [], fileExists = existsSync) {
       m?.restricoes?.todos_97_atomicos !== true ||
       m?.restricoes?.produçao_somente_com_aprovacao_expressa !== true)
     err("Restrições constitucionais P0 foram removidas ou relaxadas.");
-  errors.push(...validateIntegrationReceipts(m, plan, changed, fileExists));
+  // A homologação legada conserva sua checagem estrutural. O trabalho novo
+  // valida escopo e versão no próprio PR e pode antecipar fatias independentes.
+  errors.push(...validateIntegrationReceipts(m, delivery ? {} : plan, changed.filter((p) =>
+    !delivery || !isAppPath(p)), fileExists));
   if (!fileExists("docs/frontend/governanca/P0_PRIORIDADE_ZERO_ORDEM_POR_VERSAO_4_1.md"))
     err("Documento normativo P0 ausente.");
   return { errors, next, pendingVersion: expectCerts[pendingVersion] || "ENCERRADO" };
@@ -378,7 +383,8 @@ function changedFiles() {
 function main() {
   const manifest = readP0();
   const plan = JSON.parse(readFileSync(PLAN, "utf8"));
-  const result = validateP0(manifest, plan, changedFiles());
+  const changed = changedFiles();
+  const result = validateP0(manifest, plan, changed, existsSync, readDelivery(changed));
   if (result.errors.length) {
     for (const e of result.errors) console.error("PRIORIDADE ZERO FAIL: " + e);
     process.exitCode = 1;

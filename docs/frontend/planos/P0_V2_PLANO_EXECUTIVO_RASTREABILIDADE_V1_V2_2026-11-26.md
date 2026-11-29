@@ -1,5 +1,7 @@
 # ContaOS 4.1 — Plano executivo da V2 e da integração V1–V2
 
+> Histórico. Para entregas novas, o rito vigente está na [governança de desenvolvimento](../governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). As definições funcionais, dependências materiais e evidências originais continuam aplicáveis em seu escopo.
+
 **Em 26/11/2026** · **Plano mestre documental para revisão** · **V2 PENDENTE** · **LIVE NOT_RUN** · **PROD NO-GO**
 
 **Objetivo.** Entregar as oito superfícies da V2 e comprovar a integração interna e cumulativa. A partir de qualquer diligência, apontamento, decisão, contestação ou reapresentação, uma pessoa autorizada deve localizar a origem, a versão da evidência, os eventos intermediários e o resultado. A partir da apresentação V1, deve localizar as rodadas e os desfechos que realmente derivaram dela.

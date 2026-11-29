@@ -94,9 +94,13 @@ export function shouldCheckSource(paths, plan, force = false) {
 export async function main() {
   const snapshot = JSON.parse(readFileSync(SNAPSHOT, "utf8"));
   const plan = JSON.parse(readFileSync(PLAN, "utf8"));
-  const force = process.env.CONTAOS_FORCE_CANONICAL_CHECK === "1";
-  if (!shouldCheckSource(force ? [] : changedPaths(), plan, force)) {
-    console.log("FONTE CANÔNICA: N/A (governança documental sem PLAN validado nem BUILD).");
+  const force =
+    process.env.CONTAOS_FORCE_CANONICAL_CHECK === "1" ||
+    process.env.GITHUB_EVENT_NAME === "schedule";
+  const changed = force ? [] : changedPaths();
+  const verifiesPlan = changed.includes(PLAN) || changed.includes(SNAPSHOT);
+  if (!shouldCheckSource(changed, verifiesPlan ? plan : {}, force || changed.includes(SNAPSHOT))) {
+    console.log("FONTE CANÔNICA: diff sem alterações no produto, no plano ou no snapshot.");
     return;
   }
   const token = process.env.CONTAOS_CANONICAL_READ_TOKEN?.trim();

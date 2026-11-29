@@ -1,5 +1,7 @@
 # EMENDA P0 — suspensão temporária do Fiscal Universal e prioridade V2–V5
 
+> Histórico. Para entregas novas, o rito vigente está na [governança de desenvolvimento](../governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). As definições funcionais, dependências materiais e evidências originais continuam aplicáveis em seu escopo.
+
 29/11/2026. Determinação expressa do titular nesta sessão: preservar o checkpoint fiscal e suspender temporariamente sua execução, sem cancelamento ou redução de escopo; retomar 77A, concluir 77B e V2 A/B/C; concluir V3 A/B/C, V4 A/B/C e V5 A/B/C, nessa ordem; somente então retomar certificação integral do Fiscal Universal. Não antecipar certificação global, ativação, HML operacional não autorizado ou PROD. Proposta documental até CI, revisão assistida, merge protegido e readback.
 
 ## 1. Baseline e fundamento

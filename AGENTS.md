@@ -11,37 +11,17 @@
 
 # ContaOS 4.1 — Regras Constitucionais e Premissas Permanentes
 
-## P0-NR-001 — NÃO REINCIDÊNCIA DE ERROS CONHECIDOS (VINCULANTE, 14/11/2026)
+## P0 — Prevenção de recorrência
 
-**Antes de PLAN, BUILD, investigação, auditoria, tentativa de desbloqueio ou encerramento da missão**, ler `docs/frontend/governanca/P0_NR_001_NAO_REINCIDENCIA.md` e `docs/frontend/governanca/P0_NR_001_LEDGER.json`, consultar checkpoint e HEAD atual e classificar cada impedimento como CONHECIDO, NOVO ou NAO_VERIFICADO. Se CONHECIDO, recuperar causa-raiz, teste e solução comprovados **antes** de nova tentativa; reincidência é falha do mecanismo de prevenção, não deve ser reapresentada como problema novo. Se NOVO, aplicar RCA, impacto, RED, GREEN, AUDIT e registrar aprendizado preventivo. Falhas NOVAS podem exigir diagnóstico; repetição de erro conhecido sem aplicar prevenção é NO-GO operacional.
+Consulte o ledger e a solução comprovada para falhas conhecidas. Classifique como P0 o risco material para segurança, privacidade, dados, finanças, contabilidade, conformidade, acesso, integração ou função essencial. Use a prova original para evitar repetir a investigação e registre o novo teste quando houver recorrência.
 
-**Bloqueio não é encerramento:** investigar causas e alternativas legítimas, inclusive GitHub mergeability, branch/base, CI Expected, eventos/runners e permissões; não repetir retries sem delta. Após duas tentativas sem solução, revisão causal ampliada, sem patches cegos. Só interromper a ação diante de risco, autorização ausente, impedimento real ou ferramenta indisponível, com último HEAD, PR, testes, checkpoint integrado, impedimento e próxima tarefa. Nunca declarar trabalho concluído sem prova de integração e revisão exigida.
+## Sequência funcional
 
-**Status no ledger:** `PENDENTE_PR` e `MITIGADO_EM_BRANCH` não equivalem a `RESOLVIDO_COM_PROVA`; não aproveitar mocks/links sintáticos/CI de outro SHA nem Teste C visual SKIPPED como prova. P0-NR complementa, **sem revogar**, P0-RCA-001, Zero-Drift, LOCK, 100/97, RBAC/RLS, revisão independente, proteção de branch e autorização PROD.
+Use a [governança de desenvolvimento 4.1](https://github.com/contaos999999/develop/blob/main/docs/prompts/GOVERNANCA_DESENVOLVIMENTO_4_1.md). O rito funcional agrupa planejamento, implementação, regressões, revisão assistida por `edivan5002`, merge protegido e validação. As dependências técnicas orientam a ordem das entregas. Os 100 regulares, 97 atômicos e o escopo cumulativo V1–V5 seguem como requisitos. Cada versão tem uma homologação consolidada. PROD exige validação humana e autorização próprias.
 
+## Causa raiz e regressões
 
-## P0 — PRIORIDADE ZERO: ORDEM DE DESENVOLVIMENTO POR VERSÃO (NOVO, VINCULANTE)
-
-**ANTES de qualquer leitura de prompt, PLAN, GATE, BUILD, revisão, GitHub, Lovable, CI, Supabase ou certificação**, LEIA INTEGRALMENTE: `docs/frontend/governanca/P0_PRIORIDADE_ZERO_ORDEM_POR_VERSAO_4_1.md` e `docs/frontend/governanca/P0_ORDEM_POR_VERSAO_4_1.json`; confirme o checkpoint GitHub e o status de certificação da versão corrente. Esta decisão expressa de 04/11/2026 é **regra constitucional aditiva de PRIORIDADE ZERO** para **sequenciamento e certificação**, sem revogar as demais restrições técnicas, segurança ou aprovações.
-
-**NUNCA mais seguir 00→99 como ordem automática de execução do frontend.** Exigir conclusão integral e certificação da versão anterior antes de mudar de versão: **V1 (43/V1-22, 75/V1-23 + auditoria 00–42) → CERTIFICAR V1 → V2 (44–49,76–77) → CERTIFICAR V2 → V3 (50–55,78–79) → CERTIFICAR V3 → V4 (56–59,80–83) → CERTIFICAR V4 → V5 (60–66,84–89) → CERTIFICAR V5 → TRANSVERSAIS E CERTIFICAÇÃO GLOBAL (67–74 e 90–99) → GO/NO-GO; **PROD só com autorização expressa**.
-
-**Todos os 100 regulares 00–99 e 97 atômicos 000–096 continuam obrigatórios integralmente**, com rastreabilidade e evidência. 000 = BRAND-01; 001–084 = 84 RF distribuídos por versões; 085–096 = 12 NFR transversais. Não marcar um prompt como executado ou certificado somente por aparecer no catálogo, por tela existente ou por mock. O **próximo regular autorizado é 43/V1-22**, depois 75/V1-23; **V1 AINDA NÃO CERTIFICADA**. Não iniciar V2 antes do certificado de V1 com CI e PR efetivamente integrados.
-
-**Controle técnico:** `scripts/p0-version-order-gate.mjs`, autotestes e workflow Zero-Drift. Divergência ou salto de versão = **FAIL/NO-GO sem bypass**. Atualizar a matriz de execução e o checkpoint somente com evidências verificadas. A comprovação operacional RLS HML A/B continua facultativa pós-99 e não bloqueante isolada ao desenvolvimento, conforme decisão anterior; todos os demais controles permanecem.
-
-
-
-Ambiente: HML. Supabase oficial conectado: `gklhhhyosgasnyoxlrui`.
-
-## P0-RCA-001 — CAUSA RAIZ, IMPACTO E ANTIRREGRESSÃO EM TODA FALHA (VINCULANTE, 14/11/2026)
-
-Diretriz expressa do titular, em 14/11/2026, às 00h10 (Bahia), registrada como regra canônica. Transcrição fiel, com pontuação e acentos normalizados; na grafia original, "retrabalho" aparece como "retratados": "sempre que encontrar uma falha, seja ela crítica ou pequena, a sua análise deve ser profunda para achar a causa raiz daquela falha e, ao propor a solução, deve ser analisado não só a correção daquela falha, mas também se a correção proposta não causa nova falha; objetivo aqui é ser eficaz e eficiente, evitando retrabalho e remendos."
-
-- O procedimento obrigatório é o de `docs/frontend/governanca/P0_RCA_IMPACTO_ANTIRRETRABALHO_V2_V5_2026-11-14.md` (RCA → IMPACTO → RED → BUILD → GREEN → AUDIT). Pela emenda X desse documento, ele vale para **todo** o trabalho a partir de 14/11/2026: a integração funcional V1 em curso (fases 3 a 7), V2 a V5, a auditoria global e qualquer revisão independente.
-- Achados de uma revisão são agrupados por causa raiz, e cada grupo recebe uma única correção que feche a classe. Remendo por sintoma, retry sem delta causal e afrouxar teste ou guard para obter PASS são proibidos.
-- Antes de publicar a correção, verificar e registrar se ela introduz falha nova (mapa de impacto, teste negativo e, quando couber, teste de propriedade ou de mutação). Uma falha nova causada pela correção suspende os patches reativos e reabre a análise do conjunto.
-- A revisão independente faz uma passada completa, não para no primeiro achado e calibra a severidade. Um achado Menor só deixa de impedir o APPROVE se não configurar FAIL de RCA, impacto, regressão ou segurança (item VII do protocolo) e não comprometer a fidelidade ao PLAN. Nesse caso, ele vira obrigação registrada.
+Investigue falhas materiais, recorrentes, críticas ou de origem incerta. Registre causa, impacto e regressão na entrega. Use RED/GREEN reproduzível quando necessário. Uma alteração material tem teste de regressão no diff e resultado no CI.
 
 ## Regras constitucionais
 
@@ -115,30 +95,14 @@ Regras obrigatórias para BRAND-01:
 - Detalhamento: `docs/frontend/ADR-DEV-001-GITHUB-DIRETO.md`.
 
 
-## ADR-DEV-002 — Rito formal obrigatório para TODA correção frontend
+## Escopo frontend e integração com o backend
 
-1. **PROMPT**: identificar critério original/atômicos e FAIL real; registrar baseline e fontes.
-2. **PLAN**: redigir plano por prompt com lista fechada de arquivos, dados, UI, testes, rollback; backend/RLS/RPC/Auth/Storage/schema, PROD e `types.ts` expressamente PROIBIDOS.
-3. **VALIDAÇÃO DO PLAN ANTES DO BUILD**: conferir PRD 4.1, arquitetura, NFRs 000–096, BRAND-01, segurança, Zero-Drift, TDD, impacto mínimo, CI e Teste C. **QUALQUER gate FAIL/NÃO VERIFICADO aplicável = NÃO IMPLEMENTAR.** Em caso nominal e sem aprovação humana específica, aprovar tecnicamente e registrar no GitHub; para BRAND-01 e outras aprovações obrigatórias, solicitar aceite explícito.
-4. **COMMIT DOCUMENTAL PRÉVIO**: criar `docs/frontend/planos/PROMPT_...md` e marcar `docs/frontend/planos/PLANO_ATIVO.json` `VALIDADO` antes do BUILD; esperar CI verde do plano. A CI reprova fonte de app sem plano validado **no commit de base**.
-5. **BUILD**: alterar somente caminhos allowlisted, via GitHub direto, TDD RED/GREEN. Se precisar mudar escopo ou backend, **PARAR** e revalidar o plano, sem executar mudança proibida.
-6. **TESTES E TESTE C**: CI, lint, tipos, build, regressão, segurança, hash tipos certificado, 4 larguras × 2 temas, acessibilidade, estados, Teste C independente e imutável. Evidência MOCK ≠ E2E real.
-7. **REGISTRO E RETOMADA**: commit/testes/evidências por prompt e `ESTADO_E_RETOMADA_CONTAOS_4_1.md` atualizado.
-
-Norma detalhada: `docs/frontend/ADR-DEV-002-PROMPT-PLAN-GATE-BUILD-TESTEC.md`. O backend `contaos999999/develop` **não deve ser alterado por tarefas exclusivamente frontend**.
-
-
-### ESCALONAMENTO DE LACUNA REAL DE BACKEND (APROVAÇÃO HUMANA)
-
-- Durante o frontend, se surgir **possível** problema de backend, DOCUMENTAR evidência obtida no frontend e **PARAR**. Antes de migrar o foco para `contaos999999/develop` e investigar Supabase HML, **pedir e receber autorização explícita do usuário**; sem ela, somente frontend, nenhuma inspeção técnica de schema/RPC/RLS nem modificação backend.
-- Autorizado, investigar backend **somente leitura** e confirmar a lacuna REAL. Se falso alarme, registrar e retomar frontend. Se real, abrir PROMPT + PLAN backend, validar contra PRD 4.1, premissas, PROMPTs 00–99, atômicos 000–096, BRAND-01/NFRs/Zero-Drift/auditoria/fontes. Só após gate PASS (e autorização adicional quando requerida), BUILD limitado no Supabase HML com testes, CI e certificação individual. Registrar GitHub e retornar frontend.
-- Backend tem autoridade absoluta sobre regras de acesso, cálculos e dados, sem fallback frontend. PROD e alteração de `types.ts` continuam proibidos. Ver `docs/frontend/ADR-DEV-002-PROMPT-PLAN-GATE-BUILD-TESTEC.md`.
-
+Use o [registro de escopo da entrega](docs/frontend/governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). Preserve os caminhos reservados, fontes canônicas, LOCK-TYPES, testes, BRAND-01 e a fronteira com Supabase. Alterações materiais em backend, segurança ou arquitetura seguem as autorizações pertinentes da governança.
 
 ## GOV-004 — Proteção atual da main (evidência oficial)
 
-- Fonte: `https://github.com/contaos999999/contaos-hml-control/rules/26495643`; ruleset `ContaOS-Zero-Drift-main` **ACTIVE** na branch padrão, conforme auditoria GOV-004 em 04/11/2026.
-- Exigir PR e dois checks: `ContaOS Frontend Zero-Drift` e `Auditoria de navegador independente (somente leitura) / ContaOS Teste C Independente`; **0 aprovações de PR** por decisão do responsável, sem revisor convidado. Não confundir essa regra de branch com aprovações humanas específicas exigidas por outros gates do PRD/BRAND-01.
+- Fonte: `https://github.com/contaos999999/contaos-hml-control/rules/26495643`; ruleset `ContaOS-Zero-Drift-main` **ACTIVE** na branch padrão, conforme auditoria GOV-004 em 04/11/2026. Proteção estrita e checks atuais conferidos em 29/11/2026.
+- Exigir PR e os checks `ContaOS Frontend Zero-Drift`, `Auditoria de navegador independente (somente leitura) / ContaOS Teste C Independente` e `ContaOS P0-NR-001 Integridade e Provas`; **0 aprovações de PR** por decisão do responsável, sem revisor convidado. Não confundir essa regra de branch com aprovações humanas específicas exigidas por outros gates do PRD/BRAND-01.
 - Proibir exclusão, force push (non-fast-forward) e bypass amplo (`bypass_actors=[]`, `current_user_can_bypass=never`).
 - GOV-004: T02 escrita direta bloqueada HTTP 409; T03 merge de CI FAIL bloqueado HTTP 405; T04 PR #15 com CI verde e zero revisões mesclado. Force push/exclusão comprovados por configuração ACTIVE, **não por ensaio destrutivo na main**.
 - Rastreabilidade: `docs/frontend/auditorias/GOV_004_CERTIFICACAO_BRANCH_2026-11-03.md`, PR #15 e issue #16. Autenticado HML A/B não integra essa auditoria.
@@ -152,10 +116,6 @@ Norma detalhada: `docs/frontend/ADR-DEV-002-PROMPT-PLAN-GATE-BUILD-TESTEC.md`. O
 - O Teste C independente repete a verificação após iniciar Vite dev e mantém o gate final de árvore de trabalho inteiramente limpa; não substituir nenhum dos dois checks ou flexibilizar o Zero-Drift.
 - Casos negativos obrigatórios: nome/ordem alterado, árvore excluída e arquivo não versionado devem retornar FAIL. Todos os demais gates de PLAN, escopo, fonte canônica, Brand v1.0, `types.ts`, segurança e CI permanecem ativos. Ver `docs/frontend/governanca/GOV_020_GERACAO_DETERMINISTICA_ROTAS_2026-11-04.md`.
 
-## Orquestração e auditoria automatizada — ContaOS 4.1
+## Revisão e continuidade
 
-Fonte persistente: `docs/frontend/governanca/PROTOCOLO_ORQUESTRACAO_AUDITORIA_AUTOMATIZADA_4_1.md`. Após implementação, testes e checks no HEAD atual da PR, o orquestrador confirma número, HEAD/base/autor e aciona o controlador instalado em `C:\Users\ediva\Projetos\ContaOS-4.1\scripts\auditar-pr.ps1 -Pr <n> -Acao Analisar`. Aguarda a execução Codex nova na worktree `contaos-auditoria`, perfil `auditor`, sandbox read-only; confere relatório integral, metadados, hashes, RunId, checks e HEAD/base remotos.
-
-**Modalidade vigente até a entrada em produção.** A emenda de 25/11/2026 no protocolo acima determina revisão técnica assistida pelo acesso autenticado `Edivan5002`, com autorização permanente do titular. A revisão registra a modalidade, o HEAD exato, a análise do diff, as provas materiais e os checks. Para essa etapa, a emenda prevalece sobre as referências a revisão independente e confirmação individual neste arquivo. Condicione cada merge à revisão válida, aos checks vigentes e à proteção da branch, e confirme o readback após a integração.
-
-CHANGES_REQUESTED retorna ao fluxo corretivo autorizado, seguido de checks e auditoria do SHA novo. BLOCKED requer diagnóstico e resolução permitida ou escalonamento específico. PASS técnico prepara a revisão formal e identifica conta elegível distinta do autor. O registro de revisão segue a autorização do titular aplicável à modalidade e exige conclusão fundamentada. Merge permanece sujeito à revisão válida, proteção e checks atuais. Atualize o checkpoint somente após confirmar integração real no GitHub. Preserve cinco perfis, LOCK, Zero-Drift, segurança, fontes e certificados; não instale serviço persistente, altere credenciais/proteções ou amplie permissões.
+Registre a revisão assistida com `edivan5002` no HEAD atual pelos mecanismos nativos do GitHub. Mantenha os checks e o merge protegido. Confirme o SHA integrado e atualize [o checkpoint oficial](docs/frontend/ESTADO_E_RETOMADA_CONTAOS_4_1.md) com a próxima atividade.
