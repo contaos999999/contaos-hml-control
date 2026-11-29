@@ -8880,3 +8880,50 @@ test("P0 MATERIAL INCREMENTAL admits eligible records without final certificatio
   assert.throws(()=>mod.compileProtectedMaterialIncremental(catalog,[...definitions,definitions[0]],registry),/duplicate/);
   assert.deepEqual(mod.compileProtectedMaterialCampaign(catalog,definitions,registry),full);
 });
+
+test("P0 MATERIAL INCREMENTAL authenticates only successful operational jobs without final approval",async()=>{
+  const x=semanticLiveTransportFixture();
+  const claim={id:x.witness.record_id,head:x.head,base:x.base,definition:"incremental transport fixture"};
+  const positive={...x.fixture.receipt,claim_sha256:semanticClaimSha256(claim),step_name:"P0 MATERIAL Run incremental batch"};
+  const negative={...positive,polarity:"NEGATIVE",run_id:78,job_id:89,expected:"DENIED",observed:"DENIED"};
+  const runs={POSITIVE:{id:77,attempt:1},NEGATIVE:{id:78,attempt:1}};
+  const runP={...x.fixture.run,conclusion:"failure"};
+  const runN={...runP,id:78,path:".github/workflows/p0-nr001-anti-recurrence.yml"};
+  const jobP={...x.fixture.job,name:"P0 Material Incremental POSITIVE",steps:[{...x.fixture.job.steps[0],name:positive.step_name}]};
+  const jobN={...jobP,id:89,run_id:78,name:"P0 Material Incremental NEGATIVE"};
+  const log=r=>"2026-11-28T12:00:16.2500000Z # CONTAOS_SEMANTIC_WITNESS_V1 "+JSON.stringify(r)+"\n"+
+    "2026-11-28T12:00:17.2500000Z ok 1 - "+r.test_name+"\n";
+  const provider=async({p=runP,n=runN,jp=jobP,jn=jobN,lp=log(positive),ln=log(negative),drift=false}={})=>{
+    let snapshots=0;
+    return createSemanticGithubEvidenceProvider({...x.options,api:async path=>{
+      if(path.endsWith("/pulls/690")&&drift&&++snapshots>1)return {...x.fixture.pr,merged:true};
+      if(path.endsWith("/actions/runs/77"))return structuredClone(p);
+      if(path.endsWith("/actions/runs/78"))return structuredClone(n);
+      if(path.endsWith("/actions/jobs/88"))return structuredClone(jp);
+      if(path.endsWith("/actions/jobs/89"))return structuredClone(jn);
+      if(path.endsWith("/actions/runs/77/attempts/1/jobs?per_page=100"))return {total_count:1,jobs:[structuredClone(jp)]};
+      if(path.endsWith("/actions/runs/78/attempts/1/jobs?per_page=100"))return {total_count:1,jobs:[structuredClone(jn)]};
+      return x.options.api(path);
+    },readLog:async id=>id===88?lp:ln});
+  };
+  const p=await provider();
+  await assert.rejects(p.collectWitnesses([claim],runs),/run/);
+  assert.equal(typeof p.collectIncrementalWitnesses,"function","missing operational receipt authentication independent of final workflow verdict");
+  const result=await p.collectIncrementalWitnesses([claim],runs);
+  assert.equal(result.scope,"OPERATIONAL_INCREMENTAL_ONLY");assert.equal(result.release,"NO_GO");
+  assert.equal(result.semantic_completeness,"INCONCLUSIVE");assert.equal(result.authenticated_witnesses,2);
+  assert.equal(result.records.length,1);assert.equal(result.records[0].witness.run_id,77);assert.equal(result.records[0].negative_witness.run_id,78);
+  assert.equal(await p.authenticateWitness(result.records[0].witness,x.head,claim.id,"POSITIVE",{...x.context,claim_sha256:positive.claim_sha256}),false);
+  for(const opts of [
+    {n:{...runN,conclusion:"cancelled"}},
+    {jn:{...jobN,conclusion:"failure"}},
+    {jn:{...jobN,name:"P0 Material Negative Diagnostics"}},
+    {jn:{...jobN,steps:[{...jobN.steps[0],conclusion:"skipped"}]}},
+    {ln:log(negative).replace("ok 1 - ","not ok 1 - ")},
+    {ln:log(negative)+log(negative)},
+    {drift:true},
+  ])await assert.rejects((await provider(opts)).collectIncrementalWitnesses([claim],runs));
+  await assert.rejects(p.collectIncrementalWitnesses([claim,claim],runs),/duplicate/);
+  await assert.rejects(p.collectIncrementalWitnesses([claim],{...runs,NEGATIVE:runs.POSITIVE}),/distinct/);
+  await assert.rejects(p.collectIncrementalWitnesses([{...claim,definition:"tampered"}],runs),/claim/);
+});
