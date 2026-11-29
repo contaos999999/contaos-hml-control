@@ -1,5 +1,7 @@
 # Protocolo persistente de orquestração e auditoria — ContaOS 4.1
 
+> Histórico. Para entregas novas, o rito vigente está na [governança de desenvolvimento](../governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). As definições funcionais, dependências materiais e evidências originais continuam aplicáveis em seu escopo.
+
 **Vigência:** aplicável no HEAD da `main` que integrar este protocolo após revisão e checks exigidos; enquanto apenas em branch/PR, permanece proposta sem vigência presumida. Não cria serviço contínuo, altera perfis Codex, amplia permissões ou modifica regras de proteção.
 
 **Revisão normativa 1.1, 21/11/2026 — P0-EFIC-001:** exceção **somente** para aprovação formal de PLANs exclusivamente documentais, com provas operacionais futuras de ativação explicitamente bloqueadas. O histórico original permanece recuperável no Git. Esta revisão não altera o veredito do auditor, não concede `PASS` fictício e não modifica exigências para BUILD, segurança, produto ou PROD. Sua eficácia só começa após integração protegida na `main`.

@@ -1,5 +1,7 @@
 # P0-VERSION-FIRST-001 — Regra canônica de PRIORIDADE ZERO: desenvolver e certificar por versão
 
+> Histórico. Para entregas novas, o rito vigente está na [governança de desenvolvimento](../governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). As definições funcionais, dependências materiais e evidências originais continuam aplicáveis em seu escopo.
+
 **Decisão expressa do responsável pelo ContaOS 4.1, 04/11/2026 (Brasília). VIGÊNCIA: imediata após merge protegido.** Esta regra é **aditiva**, obrigatória para qualquer pessoa, agente de IA, plugin, automação, Lovable, GitHub, Supabase, CI, documentação e ferramenta de desenvolvimento do ContaOS. **Não revoga nem relaxa PRD, segurança/RLS, TDD, BRAND-01, GOV-020, Zero-Drift, bloqueio de tipos, 25 fontes canônicas, 100 regulares/97 atômicos, RNFs, ruleset ou aprovação humana quando exigida.**
 
 ## A ordem de execução mudou; o conteúdo dos prompts NÃO
