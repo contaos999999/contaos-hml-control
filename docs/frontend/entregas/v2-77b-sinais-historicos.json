@@ -1,0 +1,23 @@
+{
+  "schema": "contaos.entrega-frontend.v1",
+  "versao": "V2",
+  "regulares": [
+    "77"
+  ],
+  "objetivo": "Permitir confirmar a origem de um apontamento, consultar sinais históricos e encaminhar propostas informativas para revisão humana.",
+  "arquivos": [
+    "src/components/diligencias/ApontamentoDiligencia.tsx",
+    "src/components/diligencias/SinaisHistoricosDiligencia.tsx",
+    "src/lib/diligencias/sinaisHistoricosDados.ts",
+    "src/test/SinaisHistoricosDiligencia.test.tsx",
+    "src/test/sinaisHistoricosDados.test.ts"
+  ],
+  "risco": "MATERIAL",
+  "dependencias": "RPCs 77B de confirmação de origem, leitura e encaminhamento de sinais.",
+  "testes": [
+    "Proveniência ainda não confirmada, isolamento de contrato e confirmação de requisito versionado.",
+    "Encaminhamento informativo com vínculo à origem e revisão humana."
+  ],
+  "causa": "O detalhe do apontamento não permite confirmar seu requisito nem encaminhar uma proposta com origem verificável.",
+  "impacto": "Leitura, confirmação e encaminhamento de proposta sob a autoridade do backend."
+}

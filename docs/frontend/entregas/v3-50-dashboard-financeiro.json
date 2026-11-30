@@ -11,12 +11,13 @@
     "src/lib/financeiro/dashboardFinanceiroDados.ts",
     "src/routes/contratos_.$id_.financeiro.tsx",
     "src/routeTree.gen.ts",
-    "src/test/dashboardFinanceiroDados.test.ts"
+    "src/test/dashboardFinanceiroDados.test.ts",
+    "src/test/contratoDetalhe.test.tsx"
   ],
   "risco": "MATERIAL",
   "dependencias": "RPC obter_dashboard_financeiro_v3 e isolamento financeiro RLS. A integração depende dos marcos vigentes da V2.",
   "testes": [
-    "Centavos exatos, escopo da resposta, período e cobertura Teste C da rota privada."
+    "Centavos exatos, escopo da resposta, período, navegação preservada no contrato e cobertura Teste C da rota privada."
   ],
   "causa": "As movimentações, a conciliação e o estado das importações precisam de consulta no escopo do contrato.",
   "impacto": "Leitura da situação financeira oficial, sem alterações contábeis ou de permissão no frontend.",
