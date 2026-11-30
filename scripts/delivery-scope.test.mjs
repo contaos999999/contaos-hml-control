@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readDelivery, validateDelivery } from "./delivery-scope.mjs";
+import { acceptsDeliveryCodeScope, readDelivery, validateDelivery } from "./delivery-scope.mjs";
 
 const file = "src/routes/desfechos.tsx";
 const path = "docs/frontend/entregas/linha-do-tempo.json";
@@ -70,5 +70,44 @@ test("eleva escopo sensível e exige causa e impacto materiais", () => {
   assert.deepEqual(
     validateDelivery({ ...analyzed, arquivos: [auth, regression] }, [auth, regression], catalog),
     [],
+  );
+});
+
+test("inclui a prova de navegador do próprio incremento com escopo material", () => {
+  const captured = [
+    "scripts/testc/visual-audit.mjs",
+    "scripts/testc/visual-audit.test.mjs",
+    "scripts/testc/v2-integracao-visual.mjs",
+  ];
+  const regression = "src/routes/desfechos.test.tsx";
+  const plan = {
+    ...delivery,
+    risco: "MATERIAL",
+    arquivos: [file, regression],
+    causa: "A nova rota precisa de prova de navegador na regressão V1–V2.",
+    impacto: "Jornada de navegação e isolamento do acesso.",
+    provas_navegador: captured,
+  };
+  const changed = [file, regression, ...captured];
+  assert.deepEqual(validateDelivery(plan, changed, catalog), []);
+  assert.equal(acceptsDeliveryCodeScope(plan, changed), true);
+  assert.equal(acceptsDeliveryCodeScope(plan, [...changed, ".github/workflows/ci.yml"]), false);
+  assert.equal(
+    acceptsDeliveryCodeScope(plan, [...changed, "scripts/p0-rca-impact-gate.mjs"]),
+    false,
+  );
+  assert.equal(acceptsDeliveryCodeScope(plan, captured), false);
+  assert.equal(acceptsDeliveryCodeScope({ ...plan, risco: "ROTINA" }, changed), false);
+  assert.equal(
+    acceptsDeliveryCodeScope({ ...plan, provas_navegador: captured.slice(1) }, changed),
+    false,
+  );
+  assert.equal(
+    acceptsDeliveryCodeScope({ ...plan, provas_navegador: [captured[0]] }, [file, captured[0]]),
+    false,
+  );
+  assert.notEqual(
+    validateDelivery({ ...plan, provas_navegador: undefined }, changed, catalog).length,
+    0,
   );
 });
