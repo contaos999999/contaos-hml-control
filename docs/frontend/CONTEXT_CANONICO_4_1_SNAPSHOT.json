@@ -2,7 +2,7 @@
   "schema": "contaos.frontend.canonical-source-snapshot.v1",
   "source_repo": "contaos999999/develop",
   "source_branch": "main",
-  "source_commit": "c1487f913dd275439d2a70c26b225417e733399a",
+  "source_commit": "6e1877c9ce352acaf34c431a808f0697efe9c9c9",
   "source_date": "2026-11-30",
   "context_documents": [
     {

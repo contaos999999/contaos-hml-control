@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 
 import { ContestacaoDiligencia } from "@/components/diligencias/ContestacaoDiligencia";
 import { PlanoAcaoDiligencia } from "@/components/diligencias/PlanoAcaoDiligencia";
+import { SinaisHistoricosDiligencia } from "@/components/diligencias/SinaisHistoricosDiligencia";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { formatarDataHoraBr } from "@/lib/contratos/baseNormativaDados";
@@ -182,6 +183,15 @@ export function ApontamentoDiligencia({
             aoRegistrar={relerDepoisDaOperacao}
           />
           <Conteudo dados={estado.dados} offset={offset} />
+          <SinaisHistoricosDiligencia
+            key={chave + ":sinais"}
+            escopo={{
+              id_apontamento: estado.dados.item.id,
+              id_organizacao: estado.dados.ciclo.id_organizacao,
+              id_contrato: estado.dados.ciclo.id_contrato,
+              id_competencia: estado.dados.ciclo.id_competencia,
+            }}
+          />
           <Button variant="outline" className="min-h-11" onClick={revalidar}>
             <RefreshCw className="mr-2 h-4 w-4" aria-hidden /> Atualizar apontamento
           </Button>
