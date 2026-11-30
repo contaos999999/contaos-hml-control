@@ -2,8 +2,8 @@
   "schema": "contaos.frontend.canonical-source-snapshot.v1",
   "source_repo": "contaos999999/develop",
   "source_branch": "main",
-  "source_commit": "47823b3362892755aba0350ab417d4aec4e23ab9",
-  "source_date": "2026-11-29",
+  "source_commit": "c1487f913dd275439d2a70c26b225417e733399a",
+  "source_date": "2026-11-30",
   "context_documents": [
     {
       "path": "00_AI_LEIA_ANTES_DE_ALTERAR.md",
