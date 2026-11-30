@@ -1,5 +1,7 @@
 # ContaOS 4.1 — PLANO ÚNICO V2: desenvolvimento, certificação, integração interna e cumulativa V1↔V2
 
+> Histórico. Para entregas novas, o rito vigente está na [governança de desenvolvimento](../governanca/GOVERNANCA_DESENVOLVIMENTO_4_1.md). As definições funcionais, dependências materiais e evidências originais continuam aplicáveis em seu escopo.
+
 **Versão documental:** proposta P0, 14/11/2026. **Status:** PLANO PARA AUDITORIA INDEPENDENTE, não certificado, não autorização de BUILD e não mudança automática em PROD.
 **Escopo:** V2 e método de integração cumulativa V1→V5. **Regra vinculada:** [P0 RCA/impacto/antirretrabalho](../governanca/P0_RCA_IMPACTO_ANTIRRETRABALHO_V2_V5_2026-11-14.md), além do P0 de ordem por versão.
 **Bases:** AGENTS.md, P0_PRIORIDADE_ZERO_ORDEM_POR_VERSAO_4_1.md, P0_ORDEM_POR_VERSAO_4_1.json, plano mestre V1, PLANO_MESTRE_AUDITORIA_INTEGRACAO_FUNCIONAL_V1_7_FASES.md, PRD Mestre, catálogo original de 100 regulares/97 atômicos, requisitos 08B, BRAND-01 e 12 NFR. Antes do PLAN executável, validar 25 fontes canônicas e HEADs atuais dos dois repositórios; a simples redação deste plano não substitui esse gate.

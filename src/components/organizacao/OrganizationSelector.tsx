@@ -285,8 +285,8 @@ export function OrganizationSelector() {
     if (!consulta.data || !idUsuario || selecionada) return;
     const ok = consulta.data.filter((v) => v.organizacao).map((v) => v.organizacao!.id);
     const pref = obterPreferenciaOrganizacao(idUsuario);
-    if (pref && ok.includes(pref)) setSelecionada(pref);
-    else if (ok.length === 1 && ok[0]) setSelecionada(ok[0]);
+    const inicial = pref && ok.includes(pref) ? pref : ok.length === 1 ? ok[0] : null;
+    if (inicial) setSelecionada((atual) => atual ?? inicial);
   }, [consulta.data, idUsuario, selecionada]);
 
   function continuar() {

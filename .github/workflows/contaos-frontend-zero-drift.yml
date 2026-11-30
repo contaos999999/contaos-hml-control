@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "15 7 * * 1"
 
 permissions:
   contents: read
@@ -13,7 +15,7 @@ permissions:
 
 concurrency:
   group: frontend-zero-drift-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend-quality:
@@ -25,56 +27,49 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: P0 PRIORIDADE ZERO — 14 testes de sequência e certificação por versão
-        run: node --test scripts/p0-version-order-gate.test.mjs
-      - name: P0 V1 — autotestes do inventario e dispensas
-        run: node --test scripts/p0-v1-traceability-gate.test.mjs
-      - name: P0 V1 — integridade dos 416 critérios, 45 prompts e 37 atomicos
-        run: node scripts/p0-v1-traceability-gate.mjs
-      - name: P0 PRIORIDADE ZERO — proibir avançar V2 antes de certificar V1
-        env:
-          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/p0-version-order-gate.mjs
-      - name: P0 LIVE — testes negativos de proveniencia PR/review/CI
-        run: node --test scripts/p0-evidence-live-gate.test.mjs
-      - name: P0 LIVE — auditar GitHub real para cada certificado PASS
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/p0-evidence-live-gate.mjs
-      - name: P0 RCA V1-V5 — testes negativos de causa raiz e impacto
-        run: node --test scripts/p0-rca-impact-gate.test.mjs
-      - name: Autoteste do guard (casos permitidos e proibidos)
-        run: node --test scripts/frontend-scope-gate.test.mjs
-      - name: Verificar contrato de seguranca do Auto-Lock por PR
-        run: node --test scripts/types-autolock-workflow.test.mjs
-      - name: Verificar fronteira frontend/backend e PLAN validado prévio
-        env:
-          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/frontend-scope-gate.mjs
-      - name: Autotestes do snapshot canônico e matriz de telas
-        run: node --test scripts/context-freshness-gate.test.mjs scripts/testc/visual-audit.test.mjs
-      - name: Verificar HEAD vivo do repositório normativo antes de BUILD
-        env:
-          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CONTAOS_CANONICAL_READ_TOKEN: ${{ secrets.CONTAOS_CANONICAL_READ_TOKEN }}
-        run: node scripts/context-freshness-gate.mjs
-      - name: GOV-003 — exigir token valido e fonte viva antes do merge
-        if: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'governance/gov-003-') }}
-        env:
-          CONTAOS_FORCE_CANONICAL_CHECK: "1"
-          CONTAOS_CANONICAL_READ_TOKEN: ${{ secrets.CONTAOS_CANONICAL_READ_TOKEN }}
-        run: |
-          node scripts/context-freshness-gate.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Regressões dos controles de escopo, evidência e fontes
+        run: |
+          node --test scripts/delivery-scope.test.mjs scripts/version-validation.test.mjs scripts/p0-version-order-gate.test.mjs scripts/p0-v1-traceability-gate.test.mjs scripts/p0-evidence-live-gate.test.mjs scripts/p0-rca-impact-gate.test.mjs scripts/frontend-scope-gate.test.mjs scripts/types-autolock-workflow.test.mjs scripts/context-freshness-gate.test.mjs scripts/testc/visual-audit.test.mjs
+      - name: P0 V1 — integridade dos 416 critérios, 45 prompts e 37 atomicos
+        run: node scripts/p0-v1-traceability-gate.mjs
+      - name: Rastrear catálogo de versões e evidências anteriores
+        env:
+          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/p0-version-order-gate.mjs
+      - name: Conferir proveniência no GitHub dos certificados registrados
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/p0-evidence-live-gate.mjs
+      - name: Validar homologação consolidada da versão quando registrada
+        env:
+          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/version-validation.mjs
+      - name: Verificar fronteira frontend/backend e escopo da entrega
+        env:
+          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/frontend-scope-gate.mjs
+      - name: Verificar HEAD vivo do repositório normativo antes de BUILD
+        env:
+          FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CONTAOS_FORCE_CANONICAL_CHECK: ${{ startsWith(github.head_ref, 'governance/gov-003-') && '1' || '0' }}
+          CONTAOS_CANONICAL_READ_TOKEN: ${{ secrets.CONTAOS_CANONICAL_READ_TOKEN }}
+        run: node scripts/context-freshness-gate.mjs
       - name: Setup Bun
         run: |
           node --test scripts/ci/install-pinned-bun.test.mjs
           node scripts/ci/install-pinned-bun.mjs
+      - name: Reusar cache de downloads do lockfile
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.bun/install/cache
+          key: contaos-bun-1.4.4-${{ runner.os }}-${{ hashFiles('bun.lock') }}
       - name: Install frozen dependencies
         run: bun install --frozen-lockfile
-      - name: P0 RCA V1-V5 — verificar escopo, RED GitHub e executar GREEN/REG reais
+      - name: Validar escopo consolidado ou evidência causal legada
         env:
           FRONTEND_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -104,3 +99,33 @@ jobs:
     uses: ./.github/workflows/contaos-teste-c-independente.yml
     permissions:
       contents: read
+
+  checkpoint:
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    name: Atualizar resumo do checkpoint oficial
+    needs: [frontend-quality, teste-c]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      QUALITY_RESULT: ${{ needs.frontend-quality.result }}
+      BROWSER_RESULT: ${{ needs.teste-c.result }}
+    steps:
+      - name: Registrar HEAD, PR e resultados
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$(gh api repos/contaos999999/develop/commits/main --jq '.sha' || true)"
+          pull_requests="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'map(.html_url) | join(" ")' || true)"
+          {
+            printf '## Checkpoint operacional\n\n'
+            printf -- '- HEAD do frontend: `%s`\n' "$GITHUB_SHA"
+            printf -- '- HEAD do backend observado: `%s`\n' "${backend:-indisponível}"
+            printf -- '- PRs associadas: %s\n' "${pull_requests:-indisponíveis}"
+            printf -- '- Zero-Drift: %s\n' "$QUALITY_RESULT"
+            printf -- '- verificação de navegador: %s\n' "$BROWSER_RESULT"
+            printf -- '- Execução: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf -- '- Continuidade e pendências: %s/%s/blob/%s/docs/frontend/ESTADO_E_RETOMADA_CONTAOS_4_1.md\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -2,12 +2,12 @@
   "schema": "contaos.frontend.canonical-source-snapshot.v1",
   "source_repo": "contaos999999/develop",
   "source_branch": "main",
-  "source_commit": "69cd66d5ef24d16eea6f7d15c6289f8d7c5e991e",
-  "source_date": "2026-11-22",
+  "source_commit": "6e1877c9ce352acaf34c431a808f0697efe9c9c9",
+  "source_date": "2026-11-30",
   "context_documents": [
     {
       "path": "00_AI_LEIA_ANTES_DE_ALTERAR.md",
-      "blob_sha": "58b4192f81d413ba08f2a3f220070c109e445e0c"
+      "blob_sha": "854462594a8c75b5b1ba8063d9d23043003480b2"
     },
     {
       "path": "01_PRD_MESTRE_4_1.md",
@@ -35,7 +35,7 @@
     },
     {
       "path": "07_ZERO_DRIFT_GOVERNANCA_4_1.md",
-      "blob_sha": "8983971ff65addc75bc0638cb5886d54b3780877"
+      "blob_sha": "9318b676a34fa55cf1217512e854da5c3db04389"
     },
     {
       "path": "08_REQUISITOS_96_E_CRITERIOS_ACEITE_4_1.md",
@@ -71,7 +71,7 @@
     },
     {
       "path": "12_PROMPTS_PROTOCOLO_IMPLEMENTACAO_4_1.md",
-      "blob_sha": "a199be35a87647220ed60a35a4ed9696581f5f68"
+      "blob_sha": "4e76b3d406f233e32c73eb726f77fc22f37fe6f3"
     },
     {
       "path": "13_MAPA_DOCUMENTOS_PACOTE_4_1.md",
@@ -1263,5 +1263,5 @@
     "Rastreabilidade 100/97 não é sinônimo de 100/97 features implementadas. Prompts ainda sem mapeamento atômico efetivo devem ficar BLOQUEADOS até revisão pontual."
   ],
   "safe_scope": "Apenas snapshot de DOCUMENTAÇÃO canônica; não inspeciona schemas, RPCs, RLS, dados ou funcionamento backend sem autorização.",
-  "p0_reanchor_note": "Reancoragem em HEAD real de develop/main após verificação individual dos 25 blobs canônicos e blob do catálogo de 197 prompts: 26/26 SHAs idênticos aos registrados no snapshot anterior. Nenhum conteúdo canônico alterado; somente o HEAD da fonte avançou."
+  "p0_reanchor_note": "B2 #259/F2 #860 CODE integrados; compare backend restrito aos quatro caminhos autorizados fora dos 26 caminhos canônicos. Sem certificado ou ativação material."
 }
