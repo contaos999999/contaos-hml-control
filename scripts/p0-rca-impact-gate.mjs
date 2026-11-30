@@ -1,4 +1,4 @@
-import { readDelivery } from "./delivery-scope.mjs";
+import { acceptsDeliveryCodeScope, readDelivery } from "./delivery-scope.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -506,7 +506,7 @@ async function main() {
     console.log("RCA: manutenção isolada do escopo de entrega com regressão versionada.");
     return;
   }
-  if (delivery && !changed.some((path) => codeFile(path) && !appFile(path))) {
+  if (delivery && acceptsDeliveryCodeScope(delivery, changed.filter(codeFile))) {
     // Escopo e classificação já foram verificados no mesmo job pelo frontend-scope-gate.
     // A suíte da própria entrega produz a evidência reproduzível no GitHub.
     console.log("RCA: escopo funcional consolidado na própria entrega.");

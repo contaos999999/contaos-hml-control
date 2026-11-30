@@ -19,6 +19,7 @@ const protocoloPath = "/competencias/" + competencia + "/apresentacoes/" + proto
 const overview = "/competencias/" + competencia;
 const diligencias = overview + "/diligencias";
 const parecerPath = overview + "/pareceres-contratante";
+const linhaTempoPath = overview + "/linha-do-tempo-externa";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 export function diligenciasVisualCases(widths, themes) {
@@ -320,6 +321,29 @@ function tabelasParecer(table: string) {
   return query;
 }
 
+function linhaTempoFixture(args: Record<string, unknown>) {
+  if (args.p_id_competencia !== C || args.p_limite !== 25) throw Error("ESCOPO_LINHA_TEMPO_V2");
+  if (new URLSearchParams(location.search).get("fixture") === "linha-tempo-denied")
+    return rpcRespond(null, "42501");
+
+  const apresentacao = {
+    id: A, tipo: "apresentacao", ocorrido_em: "2026-11-07T15:00:00Z",
+    id_apresentacao: A, id_ciclo: null, id_parecer: null, id_apontamento: null,
+    id_contestacao: null, resultado: null, numero_rodada: 1, vinculo_confirmado: true,
+  };
+  const desfecho = {
+    ...apresentacao, id: identificador(90), tipo: "desfecho", ocorrido_em: "2026-11-08T15:00:00Z",
+    id_apresentacao: null, resultado: "Aceita", vinculo_confirmado: false,
+  };
+  const cursor = { id: apresentacao.id, tipo: apresentacao.tipo, instante: apresentacao.ocorrido_em };
+  const pagina = { id_competencia: C, id_organizacao: O, id_contrato: K };
+  if (args.p_cursor_id === undefined)
+    return rpcRespond({ ...pagina, itens: [apresentacao], proximo_cursor: cursor });
+  if (args.p_cursor_id !== cursor.id || args.p_cursor_tipo !== cursor.tipo ||
+      args.p_cursor_instante !== cursor.instante) throw Error("CURSOR_LINHA_TEMPO_V2");
+  return rpcRespond({ ...pagina, itens: [desfecho], proximo_cursor: null });
+}
+
 function planoFixture(name: string, args: Record<string, unknown>) {
   if (name === "obter_plano_acao_diligencia_v2") {
     if (args.p_id_ciclo !== rodadas[0].id || args.p_id_apontamento !== apontamentos[0].id ||
@@ -384,6 +408,7 @@ export const supabase = {
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
   },
   rpc(name: string, args: Record<string, unknown>) {
+    if (name === "listar_linha_tempo_externa_v2") return linhaTempoFixture(args);
     const parecer = parecerFixture(name, args);
     if (parecer) return parecer;
     const reapresentacao = reapresentacaoFixture(name, args);
@@ -515,6 +540,7 @@ import { ApontamentoDiligencia } from ${JSON.stringify(root + "/src/components/d
 import { CicloDiligencia } from ${JSON.stringify(root + "/src/components/diligencias/CicloDiligencia.tsx")};
 import { ReapresentacaoDiligencia } from ${JSON.stringify(root + "/src/components/diligencias/ReapresentacaoDiligencia.tsx")};
 import { PareceresContratante } from ${JSON.stringify(root + "/src/components/diligencias/PareceresContratante.tsx")};
+import { LinhaTempo } from ${JSON.stringify(root + "/src/components/diligencias/LinhaTempoExterna.tsx")};
 import { CompetenciaProtocolo } from ${JSON.stringify(root + "/src/components/competencias/CompetenciaProtocolo.tsx")};
 import { definirPreferenciaOrganizacao } from ${JSON.stringify(root + "/src/lib/organizacao/preferenciaOrganizacao.ts")};
 import { C, O } from "./client";
@@ -537,6 +563,7 @@ function ApresentacaoFixture() {
   if (modulo === "diligencias") return <CicloDiligencia id={id} foco={foco} offset={offset} />;
   if (subrota === "diligencias") return <DiligenciasCompetencia id={id} />;
   if (subrota === "pareceres-contratante") return <PareceresContratante id={id} apresentacaoId={endereco.searchParams.get("apresentacaoId") ?? undefined} />;
+  if (subrota === "linha-do-tempo-externa") return <LinhaTempo key={id} id={id} />;
   if (subrota === "apresentacoes") return <CompetenciaProtocolo id={id} apresentacaoId={origem} />;
   return <CompetenciaVisaoGeral id={C} />;
 }
@@ -569,6 +596,7 @@ export async function collectDiligenciasVisual(
   const contestacaoRecords = [];
   const reapresentacaoRecords = [];
   const parecerRecords = [];
+  const linhaTempoRecords = [];
   let server;
 
   try {
@@ -603,7 +631,7 @@ export async function collectDiligenciasVisual(
         reply.setHeader("content-type", "text/css");
         reply.end(css);
       } else if (
-        [overview, diligencias, cicloPath, protocoloPath, itemPath, wizardPath, novoPath, parecerPath].includes(
+        [overview, diligencias, cicloPath, protocoloPath, itemPath, wizardPath, novoPath, parecerPath, linhaTempoPath].includes(
           path,
         )
       ) {
@@ -1091,6 +1119,38 @@ export async function collectDiligenciasVisual(
         parecerRecords.push({ width, theme, screenshot: imagemParecer, sha256: digest(bytesParecer),
           status: "PASS", foco: true, arquivoObrigatorio: true, protocoloV120: true,
           vazio: true, negacaoSemDados: true, overflow: overflowParecer, chamadasExternas: externa, errosDePagina: erros });
+        etapaVisual = "V2_08_LINHA_TEMPO_ABERTURA";
+        await page.goto(origin + overview);
+        await page.getByRole("link", { name: "Linha do tempo externa" }).press("Enter");
+        await page.waitForURL(origin + linhaTempoPath);
+        await page.getByRole("heading", { name: "Apresentação", exact: true }).waitFor();
+        const overflowLinhaTempo = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - innerWidth));
+        if (overflowLinhaTempo > 1) throw Error("TESTE_C_V2_77_OVERFLOW");
+        const imagemLinhaTempo = "screenshots/V2-08_" + width + "_" + theme + ".png";
+        const bytesLinhaTempo = await page.screenshot({ fullPage: true, animations: "disabled" });
+        writeFileSync(join(target, imagemLinhaTempo), bytesLinhaTempo);
+
+        etapaVisual = "V2_08_LINHA_TEMPO_PAGINACAO";
+        await page.getByRole("button", { name: "Próxima", exact: true }).press("Enter");
+        await page.getByText("Vínculo de origem não confirmado", { exact: true }).waitFor();
+        if (await page.getByRole("link", { name: "Consultar apresentação" }).count() ||
+            !(await page.getByRole("button", { name: "Próxima", exact: true }).isDisabled()))
+          throw Error("TESTE_C_V2_77_LEGADO");
+        await page.getByRole("button", { name: "Anterior", exact: true }).press("Enter");
+        await page.getByRole("link", { name: "Consultar apresentação" }).press("Enter");
+        await page.waitForURL(origin + protocoloPath);
+        await page.goBack();
+        await page.waitForURL(origin + linhaTempoPath);
+        await page.getByRole("heading", { name: "Linha do tempo externa" }).waitFor();
+
+        etapaVisual = "V2_08_LINHA_TEMPO_NEGACAO";
+        await page.goto(origin + linhaTempoPath + "?fixture=linha-tempo-denied");
+        await page.getByRole("alert").filter({ hasText: "Você não tem acesso" }).waitFor();
+        if (await page.getByRole("link", { name: "Consultar apresentação" }).count() || externa || erros)
+          throw Error("TESTE_C_V2_77_ISOLAMENTO");
+        linhaTempoRecords.push({ width, theme, screenshot: imagemLinhaTempo, sha256: digest(bytesLinhaTempo),
+          status: "PASS", paginacao: true, legado: true, protocoloV120: true, negacaoSemDados: true,
+          overflow: overflowLinhaTempo, chamadasExternas: externa, errosDePagina: erros });
         records.push({
           width,
           theme,
@@ -1126,12 +1186,13 @@ export async function collectDiligenciasVisual(
       planoRecords.length !== cases.length ||
       contestacaoRecords.length !== cases.length ||
       reapresentacaoRecords.length !== cases.length ||
-      parecerRecords.length !== cases.length
+      parecerRecords.length !== cases.length ||
+      linhaTempoRecords.length !== cases.length
     ) {
       throw Error("TESTE_C_V2_COBERTURA");
     }
     const record = {
-      schema: "contaos.v2-diligencias.offline-visual.v7",
+      schema: "contaos.v2-diligencias.offline-visual.v8",
       mode: "OFFLINE_SYNTHETIC_ORIGINAL_COMPONENTS",
       headSha,
       sourceTree: git("rev-parse", "HEAD^{tree}"),
@@ -1153,6 +1214,9 @@ export async function collectDiligenciasVisual(
           "src/components/diligencias/ReapresentacaoDiligencia.tsx",
           "src/lib/diligencias/reapresentacaoDiligenciaDados.ts",
           "src/components/diligencias/PareceresContratante.tsx",
+          "src/components/diligencias/LinhaTempoExterna.tsx",
+          "src/lib/diligencias/linhaTempoExternaDados.ts",
+          "src/routes/competencias_.$id_.linha-do-tempo-externa.tsx",
           "src/lib/diligencias/pareceresContratanteDados.ts",
           "src/routes/competencias_.$id_.pareceres-contratante.tsx",
           "src/routes/diligencias_.$cicloId_.reapresentar.tsx",
@@ -1169,6 +1233,7 @@ export async function collectDiligenciasVisual(
       contestacaoRecords,
       reapresentacaoRecords,
       parecerRecords,
+      linhaTempoRecords,
     };
     const report = JSON.stringify(record, null, 2) + "\n";
     writeFileSync(join(target, "report.json"), report);
@@ -1183,6 +1248,7 @@ export async function collectDiligenciasVisual(
           ...contestacaoRecords,
           ...reapresentacaoRecords,
           ...parecerRecords,
+          ...linhaTempoRecords,
         ].map((r) => r.sha256 + "  " + r.screenshot),
         digest(report) + "  report.json",
       ].join("\n") + "\n",
@@ -1194,6 +1260,7 @@ export async function collectDiligenciasVisual(
     console.log("V2_05_OFFLINE_VISUAL_PASS_8");
     console.log("V2_06_OFFLINE_VISUAL_PASS_8");
     console.log("V2_07_OFFLINE_VISUAL_PASS_8");
+    console.log("V2_08_OFFLINE_VISUAL_PASS_8");
     return record;
   } finally {
     if (server?.listening) await new Promise((resolve) => server.close(resolve));
