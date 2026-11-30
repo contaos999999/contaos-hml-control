@@ -13,6 +13,7 @@ Campos do escopo:
 - `risco` com valor `ROTINA` ou `MATERIAL`.
 - `dependencias` com os contratos, versões e regressões necessários à entrega.
 - `testes` com os cenários reproduzíveis cobertos pela suíte.
+- `provas_navegador` com os caminhos literais alterados para ampliar o Teste C da entrega. A lista aceita `scripts/testc/visual-audit.mjs`, `scripts/testc/visual-audit.test.mjs` e `scripts/testc/v2-integracao-visual.mjs`. A mesma entrega de aplicação deve ter classificação MATERIAL e incluir a regressão em `visual-audit.test.mjs`. Alterações em workflows e gates seguem pelo fluxo protegido próprio.
 - `causa` e `impacto` para mudanças materiais, além da regressão versionada.
 
 O CI valida os arquivos e o catálogo protegido. Build, TypeScript, Vitest, identidade visual, lock, segurança e Teste C aplicável continuam com evidência nativa. A revisão protege a classificação de risco e a compatibilidade entre repositórios.
