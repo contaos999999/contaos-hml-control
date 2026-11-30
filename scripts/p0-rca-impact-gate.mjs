@@ -83,6 +83,17 @@ export function validateRcaImpact({
   let version = Object.keys(RANGES).find((v) => RANGES[v].includes(id));
   let paths = changed.filter(codeFile);
   if (!paths.length) return { errors, applicable: false, version };
+  if (
+    !paths.some(appFile) &&
+    Number.isSafeInteger(prNumber) &&
+    prNumber > 0 &&
+    governancePlan?.approved === true &&
+    governancePlan.pr_number === prNumber &&
+    Array.isArray(governancePlan.files) &&
+    changed.every((path) => governancePlan.files.includes(path))
+  ) {
+    return { errors, applicable: false, version: "P0_GOV" };
+  }
   // O mapa vem do PLAN protegido anterior, nunca da allowlist mutável do HEAD.
   // A restrição prevalece mesmo quando o caminho também é legado/global.
   const restrictedAllowed = new Set();
