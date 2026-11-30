@@ -65,6 +65,7 @@ export const ROUTES = [
   },
   { id: "V2-06", path: "/diligencias/" + CICLO_V2_FIXTURE + "/reapresentar" },
   { id: "V2-07", path: "/competencias/" + UUID + "/pareceres-contratante" },
+  { id: "V3-01", path: "/contratos/" + UUID + "/financeiro" },
 ];
 export function cases() {
   return ROUTES.flatMap((route) =>
