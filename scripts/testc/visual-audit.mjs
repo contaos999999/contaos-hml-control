@@ -65,6 +65,7 @@ export const ROUTES = [
   },
   { id: "V2-06", path: "/diligencias/" + CICLO_V2_FIXTURE + "/reapresentar" },
   { id: "V2-07", path: "/competencias/" + UUID + "/pareceres-contratante" },
+  { id: "V2-08", path: "/competencias/" + UUID + "/linha-do-tempo-externa" },
   { id: "V3-01", path: "/contratos/" + UUID + "/financeiro" },
 ];
 export function cases() {
@@ -1617,6 +1618,12 @@ async function run() {
       cases: 8,
       report: "v2-diligencias/report.json",
       records: "parecerRecords",
+    },
+    offline_v2_linha_tempo: {
+      mode: "OFFLINE_SYNTHETIC_ORIGINAL_COMPONENTS",
+      cases: 8,
+      report: "v2-diligencias/report.json",
+      records: "linhaTempoRecords",
     },
     started_utc: started,
     finished_utc: new Date().toISOString(),

@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 
 const deliveryFile = /^docs\/frontend\/entregas\/[a-z0-9]+(?:-[a-z0-9]+)*\.json$/;
 const appRoot = /^(?:src|public)\//;
+const browserTest = "scripts/testc/visual-audit.test.mjs";
+const browserEvidence = new Set([
+  "scripts/testc/visual-audit.mjs",
+  "scripts/testc/v2-integracao-visual.mjs",
+  browserTest,
+]);
 const frontendConfig = new Set([
   "package.json",
   "bun.lock",
@@ -29,8 +35,36 @@ export function readDelivery(changed, readFile = readFileSync) {
   return JSON.parse(readFile(files[0], "utf8"));
 }
 
+export function validateDeliveryBrowserEvidence(delivery, paths) {
+  const changed = paths.filter((path) => browserEvidence.has(path));
+  const declared = delivery?.provas_navegador;
+  if (!changed.length && declared === undefined) return [];
+  if (
+    !Array.isArray(declared) ||
+    !changed.length ||
+    declared.length !== changed.length ||
+    new Set(declared).size !== declared.length ||
+    !declared.every((path) => changed.includes(path)) ||
+    !changed.includes(browserTest) ||
+    !paths.some(isAppPath) ||
+    delivery.risco !== "MATERIAL"
+  ) {
+    return [
+      "A ampliação do Teste C exige escopo material, caminhos exatos e regressão do Teste C no mesmo diff.",
+    ];
+  }
+  return [];
+}
+
+export function acceptsDeliveryCodeScope(delivery, changedCodePaths) {
+  return (
+    changedCodePaths.every((path) => isAppPath(path) || browserEvidence.has(path)) &&
+    validateDeliveryBrowserEvidence(delivery, changedCodePaths).length === 0
+  );
+}
+
 export function validateDelivery(delivery, paths, catalog, protectedPaths = {}) {
-  const errors = [];
+  const errors = validateDeliveryBrowserEvidence(delivery, paths);
   const risk = delivery?.risco;
   const block = catalog.blocos?.find(({ versao }) => versao === delivery?.versao);
   const regulars = delivery?.regulares;
