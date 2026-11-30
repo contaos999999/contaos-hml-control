@@ -135,6 +135,11 @@ function Resumo({ dados }: { dados: DashboardFinanceiro }) {
         </section>
         <section className={cartao}>
           <h2 className="text-lg font-semibold">Importações recentes do contrato</h2>
+          <Button asChild variant="outline">
+            <Link to="/contratos/$id/financeiro/importacoes" params={{ id: dados.id_contrato }}>
+              Ver todas as importações
+            </Link>
+          </Button>
           {dados.importacoes_recentes.length === 0 ? <p>Nenhuma importação registrada.</p> : <ul>
             {dados.importacoes_recentes.map((i) => <li key={i.id} className="text-sm">
               {status[i.status] ?? i.status} · {i.total_importado} importados · {i.total_rejeitado} rejeitados

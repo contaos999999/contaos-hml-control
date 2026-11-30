@@ -42,6 +42,7 @@ import { Route as DiligenciasCicloIdReapresentarRouteImport } from './routes/dil
 import { Route as CompetenciasIdApresentacoesApresentacaoIdRouteImport } from './routes/competencias_.$id_.apresentacoes_.$apresentacaoId'
 import { Route as ContratosIdCompetenciasNovaRouteImport } from './routes/contratos_.$id_.competencias_.nova'
 import { Route as ContratosIdDocumentosIdDocumentoRouteImport } from './routes/contratos_.$id_.documentos_.$idDocumento'
+import { Route as ContratosIdFinanceiroImportacoesRouteImport } from './routes/contratos_.$id_.financeiro_.importacoes'
 import { Route as ContratosIdHistoricoImportarRouteImport } from './routes/contratos_.$id_.historico_.importar'
 import { Route as DiligenciasCicloIdApontamentosIdRouteImport } from './routes/diligencias_.$cicloId_.apontamentos_.$id'
 
@@ -220,6 +221,12 @@ const ContratosIdDocumentosIdDocumentoRoute =
     path: '/contratos/$id/documentos/$idDocumento',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ContratosIdFinanceiroImportacoesRoute =
+  ContratosIdFinanceiroImportacoesRouteImport.update({
+    id: '/contratos_/$id_/financeiro_/importacoes',
+    path: '/contratos/$id/financeiro/importacoes',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ContratosIdHistoricoImportarRoute =
   ContratosIdHistoricoImportarRouteImport.update({
     id: '/contratos_/$id_/historico_/importar',
@@ -267,6 +274,7 @@ export interface FileRoutesByFullPath {
   '/competencias/$id/apresentacoes/$apresentacaoId': typeof CompetenciasIdApresentacoesApresentacaoIdRoute
   '/contratos/$id/competencias/nova': typeof ContratosIdCompetenciasNovaRoute
   '/contratos/$id/documentos/$idDocumento': typeof ContratosIdDocumentosIdDocumentoRoute
+  '/contratos/$id/financeiro/importacoes': typeof ContratosIdFinanceiroImportacoesRoute
   '/contratos/$id/historico/importar': typeof ContratosIdHistoricoImportarRoute
   '/diligencias/$cicloId/apontamentos/$id': typeof DiligenciasCicloIdApontamentosIdRoute
 }
@@ -304,6 +312,7 @@ export interface FileRoutesByTo {
   '/competencias/$id/apresentacoes/$apresentacaoId': typeof CompetenciasIdApresentacoesApresentacaoIdRoute
   '/contratos/$id/competencias/nova': typeof ContratosIdCompetenciasNovaRoute
   '/contratos/$id/documentos/$idDocumento': typeof ContratosIdDocumentosIdDocumentoRoute
+  '/contratos/$id/financeiro/importacoes': typeof ContratosIdFinanceiroImportacoesRoute
   '/contratos/$id/historico/importar': typeof ContratosIdHistoricoImportarRoute
   '/diligencias/$cicloId/apontamentos/$id': typeof DiligenciasCicloIdApontamentosIdRoute
 }
@@ -342,6 +351,7 @@ export interface FileRoutesById {
   '/competencias_/$id_/apresentacoes_/$apresentacaoId': typeof CompetenciasIdApresentacoesApresentacaoIdRoute
   '/contratos_/$id_/competencias_/nova': typeof ContratosIdCompetenciasNovaRoute
   '/contratos_/$id_/documentos_/$idDocumento': typeof ContratosIdDocumentosIdDocumentoRoute
+  '/contratos_/$id_/financeiro_/importacoes': typeof ContratosIdFinanceiroImportacoesRoute
   '/contratos_/$id_/historico_/importar': typeof ContratosIdHistoricoImportarRoute
   '/diligencias_/$cicloId_/apontamentos_/$id': typeof DiligenciasCicloIdApontamentosIdRoute
 }
@@ -381,6 +391,7 @@ export interface FileRouteTypes {
     | '/competencias/$id/apresentacoes/$apresentacaoId'
     | '/contratos/$id/competencias/nova'
     | '/contratos/$id/documentos/$idDocumento'
+    | '/contratos/$id/financeiro/importacoes'
     | '/contratos/$id/historico/importar'
     | '/diligencias/$cicloId/apontamentos/$id'
   fileRoutesByTo: FileRoutesByTo
@@ -418,6 +429,7 @@ export interface FileRouteTypes {
     | '/competencias/$id/apresentacoes/$apresentacaoId'
     | '/contratos/$id/competencias/nova'
     | '/contratos/$id/documentos/$idDocumento'
+    | '/contratos/$id/financeiro/importacoes'
     | '/contratos/$id/historico/importar'
     | '/diligencias/$cicloId/apontamentos/$id'
   id:
@@ -455,6 +467,7 @@ export interface FileRouteTypes {
     | '/competencias_/$id_/apresentacoes_/$apresentacaoId'
     | '/contratos_/$id_/competencias_/nova'
     | '/contratos_/$id_/documentos_/$idDocumento'
+    | '/contratos_/$id_/financeiro_/importacoes'
     | '/contratos_/$id_/historico_/importar'
     | '/diligencias_/$cicloId_/apontamentos_/$id'
   fileRoutesById: FileRoutesById
@@ -493,6 +506,7 @@ export interface RootRouteChildren {
   CompetenciasIdApresentacoesApresentacaoIdRoute: typeof CompetenciasIdApresentacoesApresentacaoIdRoute
   ContratosIdCompetenciasNovaRoute: typeof ContratosIdCompetenciasNovaRoute
   ContratosIdDocumentosIdDocumentoRoute: typeof ContratosIdDocumentosIdDocumentoRoute
+  ContratosIdFinanceiroImportacoesRoute: typeof ContratosIdFinanceiroImportacoesRoute
   ContratosIdHistoricoImportarRoute: typeof ContratosIdHistoricoImportarRoute
   DiligenciasCicloIdApontamentosIdRoute: typeof DiligenciasCicloIdApontamentosIdRoute
 }
@@ -730,6 +744,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ContratosIdDocumentosIdDocumentoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/contratos_/$id_/financeiro_/importacoes': {
+      id: '/contratos_/$id_/financeiro_/importacoes'
+      path: '/contratos/$id/financeiro/importacoes'
+      fullPath: '/contratos/$id/financeiro/importacoes'
+      preLoaderRoute: typeof ContratosIdFinanceiroImportacoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/contratos_/$id_/historico_/importar': {
       id: '/contratos_/$id_/historico_/importar'
       path: '/contratos/$id/historico/importar'
@@ -784,6 +805,7 @@ const rootRouteChildren: RootRouteChildren = {
     CompetenciasIdApresentacoesApresentacaoIdRoute,
   ContratosIdCompetenciasNovaRoute: ContratosIdCompetenciasNovaRoute,
   ContratosIdDocumentosIdDocumentoRoute: ContratosIdDocumentosIdDocumentoRoute,
+  ContratosIdFinanceiroImportacoesRoute: ContratosIdFinanceiroImportacoesRoute,
   ContratosIdHistoricoImportarRoute: ContratosIdHistoricoImportarRoute,
   DiligenciasCicloIdApontamentosIdRoute: DiligenciasCicloIdApontamentosIdRoute,
 }
