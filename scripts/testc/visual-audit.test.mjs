@@ -57,7 +57,7 @@ test("P0: todas as rotas reais integram o executor, incluindo Auditoria e preser
       assert.ok(match, `Rota não reconhecida: ${name}`);
       return normalize(match[1]);
     });
-  assert.equal(pages.length, 34);
+  assert.equal(pages.length, 35);
   assert.equal(new Set(pages).size, pages.length);
   assert.deepEqual([...new Set(ROUTES.map((route) => normalize(route.path)))].sort(), pages.sort());
   assert.deepEqual(
@@ -79,11 +79,11 @@ test("P0 V123: Auditoria possui oito casos privados sem PASS autenticado presumi
   );
 });
 
-test("matriz oficial preserva 29 superfícies V1 e inclui lista, ciclo, apontamento, plano e contestação V2", () => {
-  assert.equal(ROUTES.length, 37);
+test("matriz oficial preserva as superfícies V1 e V2 e inclui o dashboard V3", () => {
+  assert.equal(ROUTES.length, 38);
   assert.deepEqual(WIDTHS, [1440, 1280, 768, 390]);
   assert.deepEqual(THEMES, ["light", "dark"]);
-  assert.equal(cases().filter((x) => !x.id.startsWith("V2-")).length, 232);
+  assert.equal(cases().filter((x) => !/^V[2-5]-/.test(x.id)).length, 232);
   assert.equal(cases().filter((x) => x.id === "V2-01").length, 8);
   assert.equal(cases().filter((x) => x.id === "V2-02").length, 8);
   assert.equal(cases().filter((x) => x.id === "V2-03").length, 8);
@@ -92,7 +92,8 @@ test("matriz oficial preserva 29 superfícies V1 e inclui lista, ciclo, apontame
   assert.equal(cases().filter((x) => x.id === "V2-06").length, 8);
   assert.equal(cases().filter((x) => x.id === "V2-07").length, 8);
   assert.equal(cases().filter((x) => x.id === "V2-08").length, 8);
-  assert.equal(new Set(cases().map((x) => x.id + x.width + x.theme)).size, 296);
+  assert.equal(cases().filter((x) => x.id === "V3-01").length, 8);
+  assert.equal(new Set(cases().map((x) => x.id + x.width + x.theme)).size, 304);
 });
 test("GOV-016: V118 /competencias/:id/parecer é superfície privada, sem PASS autenticado presumido", () => {
   const rota = ROUTES.find((r) => r.id === "V118");
@@ -536,7 +537,7 @@ test("refluxo/texto: 18 casos públicos separados preservam os 232 casos base", 
     extra.filter((x) => x.mode === "TEXT_200" && [390, 1440].includes(x.width)).length,
     12,
   );
-  assert.equal(m.cases().filter((item) => !item.id.startsWith("V2-")).length, 232);
+  assert.equal(m.cases().filter((item) => !/^V[2-5]-/.test(item.id)).length, 232);
 });
 
 test("refluxo/texto: escala real e amostra estável são obrigatórias", async () => {
@@ -960,7 +961,7 @@ test("F2 delta: exact sixteen-case visual catalogue preserves original route cat
   assert.equal(rows.length, 16);
   assert.equal(new Set(rows.map((r) => `${r.surface}/${r.width}/${r.theme}`)).size, 16);
   assert.deepEqual([...new Set(rows.map((r) => r.surface))], ["V114", "V120"]);
-  assert.equal(cases().filter((item) => !item.id.startsWith("V2-")).length, 232);
+  assert.equal(cases().filter((item) => !/^V[2-5]-/.test(item.id)).length, 232);
 });
 test("F2 delta: missing duplicate unknown false or forged evidence cannot pass", () => {
   assert.equal(typeof delta.phase2DeltaReportValid, "function");
@@ -1106,4 +1107,11 @@ test("V2-07 registra a rota de pareceres e sua prova visual", () => {
       ROUTES.some((route) => route.id === "V2-07" && route.path.endsWith("/pareceres-contratante")),
     "FAIL V2-07 registra a rota de pareceres e sua prova visual: rota do parecer externo ausente",
   );
+});
+
+test("V3-01 registra oito casos de uma rota financeira privada", () => {
+  const rota = ROUTES.find((r) => r.id === "V3-01");
+  assert.ok(rota?.path.endsWith("/financeiro"));
+  assert.notEqual(rota.public, true);
+  assert.equal(cases().filter((item) => item.id === "V3-01").length, 8);
 });

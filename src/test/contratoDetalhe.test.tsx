@@ -401,23 +401,23 @@ describe("V1-06 revisão: abort do classificador", () => {
 });
 
 describe("V1-06 navegação e scan", () => {
-  it("navegação: só Base normativa é link; demais futuras indisponíveis; voltar seguro", async () => {
+  it("mantém as seções do contrato, inclui Financeiro e permite voltar à lista", async () => {
     m.resposta = () => ok(contrato(K1));
     montar();
     await screen.findByText("Prefeitura X");
     const nav = screen.getByRole("navigation", { name: "Seções do contrato" });
-    const links = nav.querySelectorAll("a");
-    expect(links).toHaveLength(5);
-    expect(links[0]!.textContent).toBe("Base normativa");
-    expect(links[0]!.getAttribute("href")).toBe("/contratos/$id/base-normativa");
-    expect(links[1]!.textContent).toBe("Orçamento");
-    expect(links[1]!.getAttribute("href")).toBe("/contratos/$id/orcamento");
-    expect(links[2]!.textContent).toBe("Regras");
-    expect(links[2]!.getAttribute("href")).toBe("/contratos/$id/regras");
-    expect(links[3]!.textContent).toBe("Documentos");
-    expect(links[3]!.getAttribute("href")).toBe("/contratos/$id/documentos");
-    expect(links[4]!.textContent).toBe("Competências");
-    expect(links[4]!.getAttribute("href")).toBe("/contratos/$id/competencias");
+    const links = Array.from(nav.querySelectorAll("a"), (link) => [
+      link.textContent,
+      link.getAttribute("href"),
+    ]);
+    expect(links).toEqual([
+      ["Base normativa", "/contratos/$id/base-normativa"],
+      ["Orçamento", "/contratos/$id/orcamento"],
+      ["Financeiro", "/contratos/$id/financeiro"],
+      ["Regras", "/contratos/$id/regras"],
+      ["Documentos", "/contratos/$id/documentos"],
+      ["Competências", "/contratos/$id/competencias"],
+    ]);
     expect(screen.getByText("Visão geral").closest("[aria-current]")?.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: /Voltar para contratos/ }).getAttribute("href")).toBe("/contratos");
     expect(sel()).toHaveLength(1);
