@@ -1,22 +1,23 @@
 {
-  "schema":"contaos.entrega-frontend.v1",
-  "versao":"V2",
-  "regulares":["77"],
-  "objetivo":"Exibir eventos externos da competência paginados, com vínculos explícitos e navegação à origem.",
-  "arquivos":[
+  "schema": "contaos.entrega-frontend.v1",
+  "versao": "V2",
+  "regulares": ["77"],
+  "objetivo": "Exibir eventos externos da competência paginados, com vínculos explícitos e navegação à origem.",
+  "arquivos": [
     "src/components/competencias/CompetenciaVisaoGeral.tsx",
     "src/routeTree.gen.ts",
+    "src/components/diligencias/LinhaTempoExterna.tsx",
     "src/lib/diligencias/linhaTempoExternaDados.ts",
     "src/routes/competencias_.$id_.linha-do-tempo-externa.tsx",
     "src/test/linhaTempoExternaDados.test.ts",
     "src/test/linhaTempoExterna.test.tsx"
   ],
-  "risco":"MATERIAL",
-  "dependencias":"RPC listar_linha_tempo_externa_v2 e manifesto de reapresentação do backend.",
-  "testes":[
+  "risco": "MATERIAL",
+  "dependencias": "RPC listar_linha_tempo_externa_v2 e manifesto de reapresentação do backend.",
+  "testes": [
     "Contrato JSON com chave estável, isolamento por organização e competência, vínculos históricos e regressões V1/V2.",
     "Navegação de ida e volta por cursor, apresentação de legado e negação de acesso na interface."
   ],
-  "causa":"As telas de origem são separadas e não expõem uma linha do tempo externa com vínculo verificável.",
-  "impacto":"Consulta de eventos e origens no escopo da competência selecionada."
+  "causa": "As telas de origem são separadas e não expõem uma linha do tempo externa com vínculo verificável.",
+  "impacto": "Consulta de eventos e origens no escopo da competência selecionada."
 }
