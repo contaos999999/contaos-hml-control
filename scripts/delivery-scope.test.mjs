@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acceptsDeliveryCodeScope, readDelivery, validateDelivery } from "./delivery-scope.mjs";
+import { validateRcaImpact } from "./p0-rca-impact-gate.mjs";
 
 const file = "src/routes/desfechos.tsx";
 const path = "docs/frontend/entregas/linha-do-tempo.json";
@@ -110,4 +111,37 @@ test("inclui a prova de navegador do próprio incremento com escopo material", (
     validateDelivery({ ...plan, provas_navegador: undefined }, changed, catalog).length,
     0,
   );
+});
+
+test("usa o plano protegido da governança durante um plano funcional V2", () => {
+  const workflow = ".github/workflows/contaos-hml-authenticated-counterproofs.yml";
+  const runtime = "scripts/hml-counterproofs/fixture-attestation.mjs";
+  const intent = "docs/frontend/planos/P0_HML_AUTH_RLS_BUILD_INTENT_2026-11-22.md";
+  const input = {
+    planId: "76",
+    changed: [workflow, runtime, intent],
+    prNumber: 704,
+    governancePlan: { approved: true, pr_number: 704, files: [workflow, runtime, intent] },
+  };
+  assert.deepEqual(validateRcaImpact(input), {
+    errors: [],
+    applicable: false,
+    version: "P0_GOV",
+  });
+
+  for (const changes of [
+    { prNumber: null },
+    { prNumber: 706 },
+    { governancePlan: { ...input.governancePlan, approved: false } },
+    { changed: [...input.changed, "docs/frontend/planos/PLANO_ATIVO.json"] },
+    { changed: [...input.changed, ".github/workflows/outra-validacao.yml"] },
+    {
+      changed: [...input.changed, file],
+      governancePlan: { ...input.governancePlan, files: [...input.changed, file] },
+    },
+  ]) {
+    const result = validateRcaImpact({ ...input, ...changes });
+    assert.equal(result.applicable, true);
+    assert.notEqual(result.errors.length, 0);
+  }
 });
