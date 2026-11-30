@@ -57,7 +57,7 @@ test("P0: todas as rotas reais integram o executor, incluindo Auditoria e preser
       assert.ok(match, `Rota não reconhecida: ${name}`);
       return normalize(match[1]);
     });
-  assert.equal(pages.length, 35);
+  assert.equal(pages.length, 36);
   assert.equal(new Set(pages).size, pages.length);
   assert.deepEqual([...new Set(ROUTES.map((route) => normalize(route.path)))].sort(), pages.sort());
   assert.deepEqual(
@@ -79,8 +79,8 @@ test("P0 V123: Auditoria possui oito casos privados sem PASS autenticado presumi
   );
 });
 
-test("matriz oficial preserva as superfícies V1 e V2 e inclui o dashboard V3", () => {
-  assert.equal(ROUTES.length, 38);
+test("matriz oficial preserva as superfícies V1 e V2 e inclui as superfícies financeiras V3", () => {
+  assert.equal(ROUTES.length, 39);
   assert.deepEqual(WIDTHS, [1440, 1280, 768, 390]);
   assert.deepEqual(THEMES, ["light", "dark"]);
   assert.equal(cases().filter((x) => !/^V[2-5]-/.test(x.id)).length, 232);
@@ -93,7 +93,8 @@ test("matriz oficial preserva as superfícies V1 e V2 e inclui o dashboard V3", 
   assert.equal(cases().filter((x) => x.id === "V2-07").length, 8);
   assert.equal(cases().filter((x) => x.id === "V2-08").length, 8);
   assert.equal(cases().filter((x) => x.id === "V3-01").length, 8);
-  assert.equal(new Set(cases().map((x) => x.id + x.width + x.theme)).size, 304);
+  assert.equal(cases().filter((x) => x.id === "V3-02").length, 8);
+  assert.equal(new Set(cases().map((x) => x.id + x.width + x.theme)).size, 312);
 });
 test("GOV-016: V118 /competencias/:id/parecer é superfície privada, sem PASS autenticado presumido", () => {
   const rota = ROUTES.find((r) => r.id === "V118");

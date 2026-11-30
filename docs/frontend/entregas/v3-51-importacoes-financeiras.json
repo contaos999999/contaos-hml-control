@@ -1,0 +1,22 @@
+{
+  "schema": "contaos.entrega-frontend.v1",
+  "versao": "V3",
+  "regulares": ["51"],
+  "objetivo": "Consultar importações financeiras por contrato, estado oficial e página.",
+  "arquivos": [
+    "src/components/financeiro/DashboardFinanceiroContrato.tsx",
+    "src/components/financeiro/ImportacoesFinanceirasContrato.tsx",
+    "src/lib/financeiro/importacoesFinanceirasDados.ts",
+    "src/routes/contratos_.$id_.financeiro_.importacoes.tsx",
+    "src/routeTree.gen.ts",
+    "src/test/importacoesFinanceirasDados.test.ts"
+  ],
+  "risco": "MATERIAL",
+  "dependencias": "Leitura de importacoes_financeiras sob RLS em HML e RPC obter_dashboard_financeiro_v3 da entrega V3-01 para a decisão oficial de acesso.",
+  "testes": [
+    "Escopo da organização e contrato, acesso negado, vazio autorizado, erro, cancelamento, paginação, estado oficial e Teste C da rota privada."
+  ],
+  "causa": "O painel financeiro limita a consulta às importações recentes.",
+  "impacto": "Leitura paginada do estado registrado pelo backend, sem criar importação ou alterar filas.",
+  "provas_navegador": ["scripts/testc/visual-audit.mjs", "scripts/testc/visual-audit.test.mjs"]
+}
