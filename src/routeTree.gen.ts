@@ -27,6 +27,7 @@ import { Route as CompetenciasIdAnaliseRouteImport } from './routes/competencias
 import { Route as CompetenciasIdApresentarRouteImport } from './routes/competencias_.$id_.apresentar'
 import { Route as CompetenciasIdDiligenciasRouteImport } from './routes/competencias_.$id_.diligencias'
 import { Route as CompetenciasIdDocumentosRouteImport } from './routes/competencias_.$id_.documentos'
+import { Route as CompetenciasIdLinhaDoTempoExternaRouteImport } from './routes/competencias_.$id_.linha-do-tempo-externa'
 import { Route as CompetenciasIdParecerRouteImport } from './routes/competencias_.$id_.parecer'
 import { Route as CompetenciasIdPareceresContratanteRouteImport } from './routes/competencias_.$id_.pareceres-contratante'
 import { Route as ContratantesIdEditarRouteImport } from './routes/contratantes_.$id.editar'
@@ -136,6 +137,12 @@ const CompetenciasIdDocumentosRoute =
     path: '/competencias/$id/documentos',
     getParentRoute: () => rootRouteImport,
   } as any)
+const CompetenciasIdLinhaDoTempoExternaRoute =
+  CompetenciasIdLinhaDoTempoExternaRouteImport.update({
+    id: '/competencias_/$id_/linha-do-tempo-externa',
+    path: '/competencias/$id/linha-do-tempo-externa',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const CompetenciasIdParecerRoute = CompetenciasIdParecerRouteImport.update({
   id: '/competencias_/$id_/parecer',
   path: '/competencias/$id/parecer',
@@ -239,6 +246,7 @@ export interface FileRoutesByFullPath {
   '/competencias/$id/apresentar': typeof CompetenciasIdApresentarRoute
   '/competencias/$id/diligencias': typeof CompetenciasIdDiligenciasRoute
   '/competencias/$id/documentos': typeof CompetenciasIdDocumentosRoute
+  '/competencias/$id/linha-do-tempo-externa': typeof CompetenciasIdLinhaDoTempoExternaRoute
   '/competencias/$id/parecer': typeof CompetenciasIdParecerRoute
   '/competencias/$id/pareceres-contratante': typeof CompetenciasIdPareceresContratanteRoute
   '/contratantes/$id/editar': typeof ContratantesIdEditarRoute
@@ -274,6 +282,7 @@ export interface FileRoutesByTo {
   '/competencias/$id/apresentar': typeof CompetenciasIdApresentarRoute
   '/competencias/$id/diligencias': typeof CompetenciasIdDiligenciasRoute
   '/competencias/$id/documentos': typeof CompetenciasIdDocumentosRoute
+  '/competencias/$id/linha-do-tempo-externa': typeof CompetenciasIdLinhaDoTempoExternaRoute
   '/competencias/$id/parecer': typeof CompetenciasIdParecerRoute
   '/competencias/$id/pareceres-contratante': typeof CompetenciasIdPareceresContratanteRoute
   '/contratantes/$id/editar': typeof ContratantesIdEditarRoute
@@ -310,6 +319,7 @@ export interface FileRoutesById {
   '/competencias_/$id_/apresentar': typeof CompetenciasIdApresentarRoute
   '/competencias_/$id_/diligencias': typeof CompetenciasIdDiligenciasRoute
   '/competencias_/$id_/documentos': typeof CompetenciasIdDocumentosRoute
+  '/competencias_/$id_/linha-do-tempo-externa': typeof CompetenciasIdLinhaDoTempoExternaRoute
   '/competencias_/$id_/parecer': typeof CompetenciasIdParecerRoute
   '/competencias_/$id_/pareceres-contratante': typeof CompetenciasIdPareceresContratanteRoute
   '/contratantes_/$id/editar': typeof ContratantesIdEditarRoute
@@ -347,6 +357,7 @@ export interface FileRouteTypes {
     | '/competencias/$id/apresentar'
     | '/competencias/$id/diligencias'
     | '/competencias/$id/documentos'
+    | '/competencias/$id/linha-do-tempo-externa'
     | '/competencias/$id/parecer'
     | '/competencias/$id/pareceres-contratante'
     | '/contratantes/$id/editar'
@@ -382,6 +393,7 @@ export interface FileRouteTypes {
     | '/competencias/$id/apresentar'
     | '/competencias/$id/diligencias'
     | '/competencias/$id/documentos'
+    | '/competencias/$id/linha-do-tempo-externa'
     | '/competencias/$id/parecer'
     | '/competencias/$id/pareceres-contratante'
     | '/contratantes/$id/editar'
@@ -417,6 +429,7 @@ export interface FileRouteTypes {
     | '/competencias_/$id_/apresentar'
     | '/competencias_/$id_/diligencias'
     | '/competencias_/$id_/documentos'
+    | '/competencias_/$id_/linha-do-tempo-externa'
     | '/competencias_/$id_/parecer'
     | '/competencias_/$id_/pareceres-contratante'
     | '/contratantes_/$id/editar'
@@ -453,6 +466,7 @@ export interface RootRouteChildren {
   CompetenciasIdApresentarRoute: typeof CompetenciasIdApresentarRoute
   CompetenciasIdDiligenciasRoute: typeof CompetenciasIdDiligenciasRoute
   CompetenciasIdDocumentosRoute: typeof CompetenciasIdDocumentosRoute
+  CompetenciasIdLinhaDoTempoExternaRoute: typeof CompetenciasIdLinhaDoTempoExternaRoute
   CompetenciasIdParecerRoute: typeof CompetenciasIdParecerRoute
   CompetenciasIdPareceresContratanteRoute: typeof CompetenciasIdPareceresContratanteRoute
   ContratantesIdEditarRoute: typeof ContratantesIdEditarRoute
@@ -598,6 +612,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CompetenciasIdDocumentosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/competencias_/$id_/linha-do-tempo-externa': {
+      id: '/competencias_/$id_/linha-do-tempo-externa'
+      path: '/competencias/$id/linha-do-tempo-externa'
+      fullPath: '/competencias/$id/linha-do-tempo-externa'
+      preLoaderRoute: typeof CompetenciasIdLinhaDoTempoExternaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/competencias_/$id_/parecer': {
       id: '/competencias_/$id_/parecer'
       path: '/competencias/$id/parecer'
@@ -725,6 +746,8 @@ const rootRouteChildren: RootRouteChildren = {
   CompetenciasIdApresentarRoute: CompetenciasIdApresentarRoute,
   CompetenciasIdDiligenciasRoute: CompetenciasIdDiligenciasRoute,
   CompetenciasIdDocumentosRoute: CompetenciasIdDocumentosRoute,
+  CompetenciasIdLinhaDoTempoExternaRoute:
+    CompetenciasIdLinhaDoTempoExternaRoute,
   CompetenciasIdParecerRoute: CompetenciasIdParecerRoute,
   CompetenciasIdPareceresContratanteRoute:
     CompetenciasIdPareceresContratanteRoute,
